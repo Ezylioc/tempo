@@ -28,6 +28,7 @@ const P = {
   lire: '<path d="M8 5l11 7-11 7z" fill="currentColor"/>', pause: '<path d="M8 5v14M16 5v14" stroke-width="4"/>', chrono: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', av: '<path d="M9 5l7 7-7 7"/>', ar: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
   apprendre: '<path d="M12 6c-2-1.500-5-2-8-2v14c3 0 6 .5 8 2 2-1.500 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/>', ok: '<path d="M5 12l5 5 9-10"/>', son: '<path d="M4 9v6h4l5 4V5L8 9zM16 9c1.500 1.500 1.500 4.500 0 6"/>', photo: '<path d="M4 7h4l2-2h4l2 2h4v12H4z"/><circle cx="12" cy="13" r="3.500"/>',
+  tourner: '<path d="M4 12a8 8 0 0 1 14-5.300L20 9M20 4v5h-5"/><rect x="8" y="12" width="11" height="8" rx="1.500"/>', lune: '<path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/>', defile: '<path d="M12 4v14M6 12l6 6 6-6"/>', tab: '<path d="M3 6h18M3 10h18M3 14h18M3 18h18"/><circle cx="9" cy="10" r="2.200" fill="currentColor"/><circle cx="15" cy="14" r="2.200" fill="currentColor"/>',
   feu: '<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3 2-4 0 2 1 3 2 3 1-3-1-6 2-10z"/>', jour: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400"/>', cal: '<path d="M5 6h14v14H5zM5 10h14M9 3v4M15 3v4"/>'
 };
 const ico = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
@@ -79,8 +80,9 @@ const Img = {
   async ecrire(id, url) { await this.op('readwrite', s => s.put(url, id)); this.vues[id] = url; },
   async reduire(f, cote = 480) { const u = URL.createObjectURL(f); try { const i = new Image(); i.src = u; await i.decode(); const m = Math.min(i.naturalWidth, i.naturalHeight), t = Math.min(cote, m), c = document.createElement('canvas'); c.width = c.height = t; c.getContext('2d').drawImage(i, (i.naturalWidth - m) / 2, (i.naturalHeight - m) / 2, m, m, 0, 0, t, t); return c.toDataURL('image/jpeg', .82); } finally { URL.revokeObjectURL(u); } },
   poser(el) { for (const i of el.querySelectorAll('img[data-f]')) this.lire(i.dataset.f).then(u => { if (u) { i.src = u; i.hidden = false; } }).catch(() => {}); },
-  utiles: () => [...new Set(chansons().map(c => c.pochette).filter(id => /^f[a-z0-9]+$/.test(id || '')))]
+  utiles: () => [...new Set(chansons().flatMap(c => [c.pochette, ...tabDe(c)]).filter(id => /^f[a-z0-9]+$/.test(id || '')))]
 };
+const tabDe = c => Array.isArray(c?.tab) ? c.tab : [];
 const pochette = (c, t) => `<span class="poch" style="--t:${t}px">${ico('morceaux')}${c.pochette ? `<img data-f="${esc(c.pochette)}" alt="" hidden>` : ''}</span>`;
 const JEUX = { acc: 'Accompagnement', solo: 'Solo', deux: 'Les deux' };
 const jeuDe = c => JEUX[c.jeu] ? c.jeu : 'acc', accordsDe = c => [...new Set((c.lignes || []).map(l => l.a))].filter(accord);
@@ -244,12 +246,12 @@ function arreter() {
   if (C.lier) seancePause(); dessineJeu(); allume(-1); Vis.repos(); $('nom').textContent = nomTempo(); eveil();
 }
 async function eveil() { // écran allumé pendant le jeu ou une séance
-  const veut = C.eveil && !document.hidden && (on || S?.since || (R && R.phase !== 'pause'));
+  const veut = C.eveil && !document.hidden && (on || S?.since || Lecteur.id || (R && R.phase !== 'pause'));
   if (veut && !verrou) { try { verrou = await navigator.wakeLock.request('screen'); verrou.addEventListener('release', () => { verrou = null; }); } catch { verrou = null; } }
   else if (!veut && verrou) { verrou.release().catch(() => {}); verrou = null; }
 }
 const nomTempo = () => NOMS.find(n => M.bpm < n[0])[1];
-function poserTempo(v) { M.bpm = clamp(Math.round(v) || M.bpm, MIN, MAX); $('bpm').textContent = M.bpm; if ($('k-bpm')) $('k-bpm').textContent = M.bpm; if (!on) $('nom').textContent = nomTempo(); Vis.tempo(); gardeM(); }
+function poserTempo(v) { M.bpm = clamp(Math.round(v) || M.bpm, MIN, MAX); $('bpm').textContent = M.bpm; if ($('k-bpm')) $('k-bpm').textContent = M.bpm; if ($('l-bpm')) $('l-bpm').textContent = M.bpm; if (!on) $('nom').textContent = nomTempo(); Vis.tempo(); gardeM(); }
 function tempo(v) { poserTempo(v); bpmJeu = depart = M.bpm; noteTempo(); }
 let allumé = -1;
 function allume(i) { if (i === allumé) return; const b = $('beats').children; b[allumé]?.classList.remove('on'); b[i]?.classList.add('on'); allumé = i; }
@@ -257,7 +259,7 @@ let colonne = -1, flashN = -1, dernierB = 0;
 function image() {
   if (!on) return; requestAnimationFrame(image);
   const fiche = !$('sheet').hidden && $('corps').querySelector('.strums.live');
-  if (!ctx || document.hidden || (onglet !== 'jouer' && !fiche)) return;
+  if (!ctx || document.hidden || (onglet !== 'jouer' && !fiche && !Lecteur.id)) return;
   const now = ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0);
   while (file.length > 1 && file[1].t <= now) file.shift();
   const e = file[0]; if (!e || e.t > now) return;
@@ -265,9 +267,9 @@ function image() {
   if (fiche && e.bar >= 0) { const k = Math.floor((e.bar * M.beats + e.i + Math.min(p, .99)) * 2); if (k !== colonne) { colonne = k; for (const l of fiche.children) { const c = l.lastElementChild.children; for (let j = 0; j < c.length; j++) c[j].classList.toggle('la', j === k % c.length); } } }
   allume(p < .5 && !e.tait ? e.i : -1); Vis.bouge(e, p);
   if (e.n !== flashN) {
-    flashN = e.n;
+    flashN = e.n; if (Lecteur.id && !e.tait) $('l-point').animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(.55)', opacity: .35 }], { duration: Math.min(260, e.d * 700), fill: 'forwards' });
     if (C.flash && !e.tait && !calme.matches) $('flash').animate([{ opacity: e.i ? .16 : .38 }, { opacity: 0 }], { duration: 160 });
-    if (e.bpm !== dernierB) { dernierB = e.bpm; $('bpm').textContent = e.bpm; if (e.bpm !== M.bpm) { S && (S.hi = Math.max(S.hi || 0, e.bpm)); } Vis.tempo(e.bpm); }
+    if (e.bpm !== dernierB) { dernierB = e.bpm; $('bpm').textContent = e.bpm; if (Lecteur.id) $('l-bpm').textContent = e.bpm; if (e.bpm !== M.bpm) { S && (S.hi = Math.max(S.hi || 0, e.bpm)); } Vis.tempo(e.bpm); }
     const m = M.muet.on && M.muet.mode === 'mesures', c = M.muet.joue + M.muet.tait;
     $('nom').textContent = e.bar < 0 ? 'Décompte' : m && e.bar % c >= M.muet.joue ? 'À toi, sans le clic' : M.ramp.on ? (e.bpm === M.ramp.but ? 'Tempo visé atteint' : `Vers ${M.ramp.but}, prochain palier dans ${M.ramp.mes - e.bar % M.ramp.mes} mes.`) : nomTempo();
   }
@@ -302,7 +304,7 @@ const Vis = {
 };
 function dessineBeats() { allumé = -1; $('beats').innerHTML = M.acc.map((a, i) => `<button class="a${a}" data-beat="${i}" aria-label="Temps ${i + 1}, ${['muet', 'normal', 'accentué'][a]}"></button>`).join(''); }
 function dessineJeu() {
-  $('play').textContent = on ? 'Arrêter' : 'Lancer'; if ($('k-play')) $('k-play').textContent = $('play').textContent; if (!on) { colonne = -1; for (const x of document.querySelectorAll('.strum .la')) x.classList.remove('la'); }
+  $('play').textContent = on ? 'Arrêter' : 'Lancer'; if ($('k-play')) $('k-play').textContent = $('play').textContent; if ($('l-play')) { $('l-play').innerHTML = ico(on ? 'pause' : 'lire'); $('l-play').ariaLabel = on ? 'Arrêter le métronome' : 'Lancer le métronome'; } if (!on) { colonne = -1; for (const x of document.querySelectorAll('.strum .la')) x.classList.remove('la'); }
   const t = M.ramp.on && M.muet.on ? '2 actifs' : M.ramp.on ? 'Vers ' + M.ramp.but : M.muet.on ? 'Muets' : 'Aucun';
   const o = [['sig', 'Mesure', M.beats + ' temps'], ['sub', 'Subdiv.', SUBS[M.sub][0]], ['son', 'Son', SONS[M.son]], ['train', 'Entraîn.', t], ['timer', 'Timer', R ? 'En cours' : mmss(T.sec)]].filter(x => C.outils[x[0]]);
   $('outils').innerHTML = o.map(x => `<button data-act="outil:${x[0]}" class="${x[0] === 'train' && (M.ramp.on || M.muet.on) || x[0] === 'timer' && R ? 'actif' : ''}">${x[1]}<b>${x[2]}</b></button>`).join(''); $('outils').hidden = !o.length;
@@ -358,6 +360,7 @@ function dessineS() {
   $('s-time').textContent = S ? (h ? h + ':' : '') + p2(Math.floor(s / 60) % 60) + ':' + p2(s % 60) : 'Prêt à jouer';
   $('s-sub').textContent = S ? info || (S.since ? 'Séance en cours' : 'En pause') : min >= C.but ? 'Objectif du jour atteint' : `Encore ${duree(C.but - min)} aujourd’hui`;
   $('arc').style.strokeDasharray = `${Math.min(100, min / C.but * 100)} 100`; $('arc').style.opacity = min ? 1 : 0; $('arc-t').textContent = min;
+  if (Lecteur.id) { $('l-chrono').lastElementChild.textContent = S ? $('s-time').textContent : 'Chrono'; $('l-chrono').classList.toggle('va', !!S?.since); }
   const e = S ? S.since ? 'pause' : 'lire' : 'chrono'; if (e !== etatS) { etatS = e; $('s-main').innerHTML = ico(e); $('s-main').ariaLabel = { pause: 'Mettre en pause', lire: 'Reprendre', chrono: 'Démarrer le chronomètre sans métronome' }[e]; $('s-end').hidden = !S; }
 }
 let sec = 0; setInterval(() => { if (S?.since && !document.hidden) { dessineS(); if (++sec % 5 === 0) gardeS(); } }, 1000);
@@ -377,10 +380,13 @@ const Sync = {
   lancer() { return this.cours ||= this.faire().finally(() => { this.cours = null; if (LS.get('sale', false) && this.etat === 'ok') this.bientot(4000); if (onglet === 'reglages') Vues.reglages(); }); },
   async images() { // chaque image est un fichier à part, envoyé ou reçu une seule fois
     const faits = new Set(LS.get('images', [])); let recu = false;
+    const pages = new Set(chansons().flatMap(tabDe));
     for (const id of Img.utiles()) try {
-      const url = this.url().replace('pratique.json', `images/${id}.txt`), ici = await Img.lire(id);
-      if (!ici) { const r = await this.api(url); if (!r.ok) continue; const v = this.txt((await r.json()).content || ''); if (/^data:image\/jpeg;base64,[\w+/=]+$/.test(v)) { await Img.ecrire(id, v); faits.add(id); recu = true; } }
-      else if (!faits.has(id)) { const w = await this.api(url, { method: 'PUT', body: JSON.stringify({ message: 'Ajout d’une pochette', content: this.b64(ici) }) }); if (w.ok || w.status === 422) faits.add(id); }
+      const page = pages.has(id), url = this.url().replace('pratique.json', page ? `tablatures/${id}.jpg` : `images/${id}.txt`), ici = await Img.lire(id), tete = 'data:image/jpeg;base64,';
+      if (!ici) {
+        const r = await this.api(url); if (!r.ok) continue; const d = await r.json(); let b = d.content; if (!b && d.git_url) b = (await (await this.api(d.git_url)).json()).content;
+        const v = page ? tete + String(b || '').replace(/\s/g, '') : this.txt(b || ''); if (/^data:image\/jpeg;base64,[\w+/]+=*$/.test(v)) { await Img.ecrire(id, v); faits.add(id); recu = true; if (Lecteur.id) Lecteur.pages(); }
+      } else if (!faits.has(id)) { const w = await this.api(url, { method: 'PUT', body: JSON.stringify({ message: page ? 'Ajout d’une page de tablature' : 'Ajout d’une pochette', content: page ? ici.slice(tete.length) : this.b64(ici) }) }); if (w.ok || w.status === 422) faits.add(id); }
     } catch {}
     LS.set('images', [...faits]); if (recu && $('sheet').hidden) Vues[onglet]();
   },
@@ -413,6 +419,7 @@ function fusion(L) { // la version la plus récente de chaque élément gagne
   const ent = (v, a, z, d) => Array.from({ length: 6 }, (_, i) => { const x = Math.round(+v?.[i]); return x >= a && x <= z ? x : d; });
   for (const o of Object.values(D.accords)) if (!o.del) { o.c = ent(o.c, -1, 24, -1); o.d = ent(o.d, 0, 4, 0); o.opt = Array.isArray(o.opt) ? o.opt.map(Number) : []; }
   for (const o of Object.values(D.songs)) if (o.lignes) o.lignes = Array.isArray(o.lignes) ? o.lignes.filter(l => l && /^[\w-]+$/.test(l.a)).map(l => ({ a: l.a, p: String(l.p || '').replace(/[^DU.]/g, '.').slice(0, 16) })) : [];
+  for (const o of Object.values(D.songs)) if (o.tab) o.tab = Array.isArray(o.tab) ? o.tab.filter(x => /^f[a-z0-9]+$/.test(x)) : [];
   for (const o of Object.values(D.defis)) if (o.paire && !(Array.isArray(o.paire) && o.paire.length === 2 && o.paire.every(x => /^[\w-]+$/.test(x)))) delete o.paire;
   for (const o of Object.values(D.defis)) if (!o.del) { for (const k of ['n', 'sec', 'at', 'u']) o[k] = +o[k] || 0; if (!/^\d{4}-\d\d-\d\d$/.test(o.day)) o.day = jTxt(auj()); }
   if (L.cfg && (+L.cfg.u || 0) > (C.u || 0)) { Object.assign(C, L.cfg, { outils: { ...C.outils, ...L.cfg.outils } }); C.but = clamp(+C.but || 20, 5, 240); C.repos = clamp(+C.repos || 0, 0, 4); n = true; }
@@ -488,12 +495,13 @@ const Feuilles = {
     feuille(`<h2 style="overflow-wrap:anywhere">${esc(g.nom)}</h2>${g.paire?.every(accord) ? `<div class="accs">${g.paire.map(i => vignette(accord(i), 'voir')).join('')}</div>` : ''}<div class="deux"><div><b>${g.best}</b>record par minute</div><div><b>${g.pts.length}</b>${g.pts.length > 1 ? 'essais' : 'essai'}</div></div>${courbe(g.pts, 0, 'Changements par minute', '')}<button class="wide main" data-act="defigo:${esc(id)}">Nouvel essai</button><button class="txt" data-act="defidel:${esc(id)}">Supprimer le dernier essai (${+g.dernier.n})</button>`);
   },
   chanson(id) {
-    const c = vueT(D.songs[id]), s = stats().parChanson[id]; if (!c || c.del) return fermer(); const pc = c.but && c.best ? Math.min(100, c.best / c.but * 100) : 0, mus = genre(c) === 'musique', L = (c.lignes || []).filter(l => accord(l.a)), A = accordsDe(c), acc = mus && jeuDe(c) !== 'solo';
+    const c = vueT(D.songs[id]), s = stats().parChanson[id]; if (!c || c.del) return fermer(); const pc = c.but && c.best ? Math.min(100, c.best / c.but * 100) : 0, mus = genre(c) === 'musique', L = (c.lignes || []).filter(l => accord(l.a)), A = accordsDe(c), acc = mus && jeuDe(c) !== 'solo', solo = mus && jeuDe(c) !== 'acc', tab = tabDe(c);
     feuille(`<div class="row" style="gap:14px">${mus ? pochette(c, 84) : ''}<div class="grow"><h2 style="overflow-wrap:anywhere">${esc(c.name)}</h2><p class="dim">${mus ? (c.artiste ? esc(c.artiste) + '<br>' : '') + (jeuDe(c) === 'deux' ? 'Accompagnement et solo' : JEUX[jeuDe(c)]) + ' · ' + { cours: 'En cours', envie: 'À apprendre', su: 'Maîtrisée' }[etatDe(c)] : 'Exercice · ' + CATS[catDe(c)].replace('Autres', 'Autre')}</p></div></div>
+      ${solo ? tab.length ? `<button class="tabl" data-act="lire:${id}"><span>${tab.slice(0, 3).map(f => `<img data-f="${esc(f)}" alt="" hidden>`).join('')}</span><b>Ouvrir la tablature</b><small>${tab.length} page${tab.length > 1 ? 's' : ''}</small></button>` : `<button class="wide main" data-act="tab+:${id}">${ico('tab')} Ajouter la tablature</button><p class="dim" style="margin-top:-6px">Un PDF, ou des photos. Elle s’ouvrira ici, même hors ligne.</p>` : ''}
       ${acc ? A.length ? `<div class="accs ${A.length === 4 ? 'quatre' : ''}">${A.map(i => vignette(accord(i), 'voir')).join('')}</div>${L.some(l => /[DU]/.test(l.p)) ? `<div class="strums live">${L.map(l => ligneStrum(l)).join('')}</div>` : ''}` : '<p class="dim">Ajoute les accords et le strumming pour les avoir sous les yeux en jouant.</p>' : ''}
-      ${acc && A.length ? `<div class="row fiche"><button data-pas="-1" aria-label="Ralentir">−</button><b id="k-bpm">${id === M.song || !c.best ? M.bpm : c.best}</b><button data-pas="1" aria-label="Accélérer">+</button><button class="main grow" data-act="fichejouer:${id}" id="k-play">${on && id === M.song ? 'Arrêter' : 'Lancer'}</button></div>` : `<button class="wide main" data-act="travailler:${id}">Travailler</button>`}
+      ${acc && A.length ? `<div class="row fiche"><button data-pas="-1" aria-label="Ralentir">−</button><b id="k-bpm">${id === M.song || !c.best ? M.bpm : c.best}</b><button data-pas="1" aria-label="Accélérer">+</button><button class="main grow" data-act="fichejouer:${id}" id="k-play">${on && id === M.song ? 'Arrêter' : 'Lancer'}</button></div>` : solo && (tab.length || acc) ? '' : `<button class="wide ${solo ? '' : 'main'}" data-act="travailler:${id}">Travailler</button>`}
       ${acc ? `<div class="duo"><button data-act="lignes:${id}">${A.length ? 'Modifier les accords' : 'Ajouter les accords'}</button>${A.length > 1 ? `<button data-act="changer:${id}">Travailler un changement</button>` : ''}</div>` : ''}
-      ${c.note ? `<p class="carte" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:0">${esc(c.note)}</p>` : ''}${c.but ? `<div><b>${c.best || 0} BPM</b> sur ${c.but}${c.best >= c.but ? ', tempo visé atteint' : ''}<div class="barre"><i style="background:var(--c${mus ? 1 : 2});width:${pc}%"></i></div></div>` : ''}${sansT(D.songs[id]) ? '' : courbe(s?.pts, c.but)}<div class="deux"><div><b>${duree(s?.min || 0)}</b>de travail</div><div><b>${s ? fmt(s.last, { day: 'numeric', month: 'short' }) : 'Jamais'}</b>dernière séance</div></div><div class="duo"><button data-act="modifier:${id}">Modifier</button><button data-act="effacer:${id}">Supprimer</button></div>`);
+      ${c.note ? `<p class="carte" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:0">${esc(c.note)}</p>` : ''}${c.but ? `<div><b>${c.best || 0} BPM</b> sur ${c.but}${c.best >= c.but ? ', tempo visé atteint' : ''}<div class="barre"><i style="background:var(--c${mus ? 1 : 2});width:${pc}%"></i></div></div>` : ''}${sansT(D.songs[id]) ? '' : courbe(s?.pts, c.but)}<div class="deux"><div><b>${duree(s?.min || 0)}</b>de travail</div><div><b>${s ? fmt(s.last, { day: 'numeric', month: 'short' }) : 'Jamais'}</b>dernière séance</div></div>${solo && tab.length ? `<div class="duo"><button data-act="tab+:${id}">Remplacer la tablature</button><button data-act="tab-:${id}">Retirer la tablature</button></div>` : ''}<div class="duo"><button data-act="modifier:${id}">Modifier</button><button data-act="effacer:${id}">Supprimer</button></div>`);
   },
   lignes(id, L) { // accords et flèches, une ligne par accord
     const c = D.songs[id]; L = L || (c.lignes || []).filter(l => accord(l.a)).map(l => ({ ...l }));
@@ -584,6 +592,72 @@ const ligne = s => `<button class="carte" data-act="seance:${esc(s.id)}"><span c
 const themes = () => `<div class="themes">${Object.entries(TH).map(([k, t]) => `<button data-act="theme:${k}" aria-pressed="${k === C.theme}" style="background:${t[1]};color:${t[2]}"><i style="background:${t[4] === t[2] ? t[6] : t[4]}"></i>${t[0]}</button>`).join('')}</div>`;
 function confettis() { if (calme.matches) return; const c = ['var(--main)', 'var(--hot)', 'var(--card)', 'var(--ink)']; for (let i = 0; i < 36; i++) { const e = document.createElement('i'); e.className = 'conf'; e.style.cssText = `left:${Math.random() * 100}%;background:${c[i % 4]};--x:${Math.random() * 120 - 60}px;animation-delay:${Math.random() * .5}s`; document.body.append(e); setTimeout(() => e.remove(), 3100); } }
 
+/* ---------- tablatures ---------- */
+const Tab = {
+  // Chaque page devient une image nette, sans marges ni grands vides : bien plus rapide à afficher qu'un PDF.
+  nettoyer(c) {
+    const w = c.width, h = c.height, d = c.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data, lig = new Uint16Array(h), col = new Uint16Array(w); let noirs = 0;
+    for (let y = 0, i = 0; y < h; y++) for (let x = 0; x < w; x++, i += 4) if (d[i] + d[i + 1] + d[i + 2] < 570) { lig[y]++; col[x]++; noirs++; }
+    if (!noirs || noirs > w * h * .35) return c; // page vide, ou photo sur fond sombre : on n'y touche pas
+    let g = 0, dr = w - 1; while (g < dr && col[g] < 3) g++; while (dr > g && col[dr] < 3) dr--; const m = Math.round(w * .015); g = Math.max(0, g - m); dr = Math.min(w, dr + m);
+    const vide = Math.round(h * .035), seg = []; let y = 0; // on raccourcit seulement les bandes entièrement blanches
+    while (y < h) { while (y < h && lig[y] < 2) y++; if (y >= h) break; const a = y; let blanc = 0; for (; y < h && blanc < vide; y++) blanc = lig[y] < 2 ? blanc + 1 : 0; seg.push([a, y - blanc]); }
+    if (!seg.length) return c; const jeu = Math.round(vide * .5), haut = seg.reduce((t, [a, b]) => t + b - a + 1 + 2 * jeu, 0), o = document.createElement('canvas'); o.width = dr - g; o.height = haut; const k = o.getContext('2d'); k.fillStyle = '#fff'; k.fillRect(0, 0, o.width, haut);
+    let p = 0; for (const [a, b] of seg) { k.drawImage(c, g, a, dr - g, b - a + 1, 0, p + jeu, dr - g, b - a + 1); p += b - a + 1 + 2 * jeu; }
+    const im = k.getImageData(0, 0, o.width, haut), q = im.data; for (let i = 0; i < q.length; i++) if (i % 4 !== 3) q[i] = q[i] > 243 ? 255 : Math.max(0, 255 - (255 - q[i]) * 1.8); k.putImageData(im, 0, 0); return o; // traits pâles renforcés
+  },
+  toile(w, h) { const c = document.createElement('canvas'); c.width = Math.round(w); c.height = Math.round(h); const k = c.getContext('2d', { willReadFrequently: true }); k.fillStyle = '#fff'; k.fillRect(0, 0, c.width, c.height); return [c, k]; },
+  async garder(c) { const id = 'f' + uid(''), n = this.nettoyer(c); await Img.ecrire(id, n.toDataURL('image/jpeg', .8)); c.width = n.width = 0; return id; },
+  async importer(fichiers, dire) {
+    const ids = [];
+    for (const f of fichiers) {
+      if (f.type === 'application/pdf' || /\.pdf$/i.test(f.name)) {
+        let L; try { L = await import('./pdf/pdf.min.mjs'); } catch { throw new Error('Il faut internet pour le tout premier PDF. Réessaie une fois connecté.'); }
+        L.GlobalWorkerOptions.workerSrc = './pdf/pdf.worker.min.mjs';
+        let d; try { d = await L.getDocument({ data: await f.arrayBuffer(), isEvalSupported: false }).promise; } catch (e) { throw new Error(e?.name === 'PasswordException' ? 'Ce PDF est protégé par un mot de passe.' : 'Ce PDF n’a pas pu être lu.'); }
+        if (d.numPages > 40) { d.destroy(); throw new Error(`Ce PDF fait ${d.numPages} pages. Le maximum est 40.`); }
+        for (let i = 1; i <= d.numPages; i++) { dire(`Page ${i} sur ${d.numPages}…`); const p = await d.getPage(i), v0 = p.getViewport({ scale: 1 }), v = p.getViewport({ scale: 1900 / Math.min(v0.width, v0.height * 1.5) }), [c, k] = this.toile(v.width, v.height); await p.render({ canvasContext: k, viewport: v }).promise; ids.push(await this.garder(c)); p.cleanup(); }
+        d.destroy();
+      } else { dire('Lecture de l’image…'); const u = URL.createObjectURL(f); try { const i = new Image(); i.src = u; await i.decode(); const e = Math.min(1, 1900 / Math.min(i.naturalWidth, i.naturalHeight)), [c, k] = this.toile(i.naturalWidth * e, i.naturalHeight * e); k.drawImage(i, 0, 0, c.width, c.height); ids.push(await this.garder(c)); } catch { throw new Error('Cette image n’a pas pu être lue.'); } finally { URL.revokeObjectURL(u); } }
+    }
+    return ids;
+  },
+  choisir(id) {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = 'application/pdf,image/*'; i.multiple = true; i.hidden = true; document.body.append(i); i.oncancel = () => i.remove();
+    i.onchange = async () => { const f = [...i.files]; i.remove(); if (!f.length) return; const no = nF + 1, dire = t => { if ($('t-dire')) $('t-dire').textContent = t; };
+      feuille('<div class="fete"><h2>Préparation de la tablature</h2><p id="t-dire">Ouverture…</p></div>');
+      try { const tab = await this.importer(f, dire), c = D.songs[id]; if (!c || c.del) return; mettre('songs', { ...c, tab }); tout(); if (nF === no) Feuilles.chanson(id); toast('Tablature ajoutée.'); }
+      catch (e) { if (nF === no) Feuilles.chanson(id); toast(e?.name === 'QuotaExceededError' ? 'Plus assez de place sur l’appareil.' : e?.message || 'Import impossible.'); } };
+    i.click();
+  }
+};
+const Lecteur = {
+  id: null, z: 1, av: 0, pos: 0, gel: 0, regl: Object.assign({ nuit: false, tourne: false }, LS.get('lecteur', {})),
+  ouvrir(id) {
+    const c = D.songs[id]; if (!c || !tabDe(c).length) return; if (M.song !== id) charger(id, false);
+    this.id = id; this.z = 1; this.av = 0; $('toast').hidden = true; $('l-titre').textContent = c.name; $('l-bpm').textContent = M.bpm; $('l-vit').textContent = this.vit(); $('lecteur').hidden = false; $('lecteur').classList.remove('nu'); this.pages(); this.poser(); this.defiler(false); dessineJeu(); dessineS(); eveil(); $('l-pages').scrollTop = 0; $('l-x').focus({ preventScroll: true });
+  },
+  fermer() { if (!this.id) return; this.defiler(false); this.id = null; $('lecteur').hidden = true; $('l-pages').innerHTML = ''; eveil(); if (onglet !== 'jouer') Vues[onglet](); },
+  pages() { const c = D.songs[this.id]; if (!c) return; const t = $('l-pages').scrollTop; $('l-pages').innerHTML = `<div>${tabDe(c).map((f, i) => `<img data-f="${esc(f)}" alt="Page ${i + 1}" hidden>`).join('')}<p id="l-manque" hidden>Certaines pages n’ont pas encore été reçues sur cet appareil. Elles arriveront avec la sauvegarde en ligne.</p></div>`; Img.poser($('l-pages')); Promise.all(tabDe(c).map(f => Img.lire(f).catch(() => null))).then(v => { if ($('l-manque')) $('l-manque').hidden = v.every(Boolean); if (t) requestAnimationFrame(() => { $('l-pages').scrollTop = t; }); }); },
+  poser() { // rotation faite par l'app : marche même quand l'orientation de l'iPhone est verrouillée
+    const l = $('lecteur'), rot = this.regl.tourne && innerHeight > innerWidth; l.classList.toggle('tourne', rot); l.classList.toggle('nuit', this.regl.nuit); l.style.width = rot ? innerHeight + 'px' : ''; l.style.height = rot ? innerWidth + 'px' : ''; l.style.setProperty('--z', this.z); $('l-rot').setAttribute('aria-pressed', rot); $('l-nuit').setAttribute('aria-pressed', this.regl.nuit); return rot;
+  },
+  regler(k) { const p = $('l-pages'), y = p.scrollTop / Math.max(1, p.scrollHeight); this.regl[k] = !this.regl[k]; LS.set('lecteur', this.regl); if (k === 'tourne') this.z = 1; this.poser(); if (k === 'tourne') requestAnimationFrame(() => { p.scrollTop = y * p.scrollHeight; this.pos = p.scrollTop; }); },
+  zoom(z, x, y) { const p = $('l-pages'), a = this.z; z = clamp(z, 1, 4); if (z === a) return; const X = (p.scrollLeft + x) / a, Y = (p.scrollTop + y) / a; this.z = z; $('lecteur').style.setProperty('--z', z); p.scrollLeft = X * z - x; p.scrollTop = Y * z - y; this.pos = p.scrollTop; },
+  vit() { return clamp(Math.round(D.songs[this.id]?.vit) || 5, 1, 20); },
+  vitesse(d) { const v = clamp(this.vit() + d, 1, 20); if (v === this.vit()) return; mettre('songs', { ...D.songs[this.id], vit: v }); $('l-vit').textContent = v; },
+  defiler(v = !this.av) { this.av = v ? performance.now() : 0; $('l-def').setAttribute('aria-pressed', !!v); $('l-def').ariaLabel = v ? 'Arrêter le défilement' : 'Faire défiler'; $('l-vits').hidden = !v; if (v) { this.pos = $('l-pages').scrollTop; const pas = t => { if (!this.av || !this.id) return; const p = $('l-pages'), dt = Math.min(100, t - this.av); this.av = t; if (t > this.gel) { this.pos += dt / 1000 * this.vit() * .003 * p.clientWidth * this.z; p.scrollTop = this.pos; if (this.pos >= p.scrollHeight - p.clientHeight) return this.defiler(false); } else this.pos = p.scrollTop; requestAnimationFrame(pas); }; requestAnimationFrame(t => { this.av = t; pas(t); }); } }
+};
+{ // gestes du lecteur : pincer pour agrandir, toucher pour cacher les boutons
+  const p = $('l-pages'), pt = t => { const r = $('lecteur').classList.contains('tourne'); return r ? [t.clientY, innerWidth - t.clientX] : [t.clientX, t.clientY]; }; let d0 = 0, z0 = 1, bouge = 0, tap = null;
+  const ecart = e => Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+  p.addEventListener('touchstart', e => { Lecteur.gel = Infinity; if (e.touches.length === 2) { d0 = ecart(e); z0 = Lecteur.z; bouge = 1; } }, { passive: true });
+  p.addEventListener('touchmove', e => { if (e.touches.length === 2 && d0) { const [a, b] = pt(e.touches[0]), [c, d] = pt(e.touches[1]); Lecteur.zoom(z0 * ecart(e) / d0, (a + c) / 2, (b + d) / 2); } }, { passive: true });
+  for (const v of ['touchend', 'touchcancel']) p.addEventListener(v, e => { if (e.touches.length < 2) d0 = 0; if (!e.touches.length) Lecteur.gel = performance.now() + 700; }, { passive: true });
+  p.addEventListener('click', e => { if (bouge) { bouge = 0; return; } clearTimeout(tap); if (tap) { tap = null; const [x, y] = pt(e); Lecteur.zoom(Lecteur.z > 1.05 ? 1 : 2, x, y); return; } tap = setTimeout(() => { tap = null; $('lecteur').classList.toggle('nu'); }, 260); });
+  addEventListener('resize', () => { if (Lecteur.id) Lecteur.poser(); });
+}
+
 /* ---------- vues ---------- */
 let onglet = 'jouer', sousVue = 'apercu', sousRep = LS.get('rep', 'musique') === 'exo' ? 'exo' : 'musique', mois = null, nb = 20, fam = 'tout', filtre = 'tout';
 const FL = { D: '↓', U: '↑', '.': '·' };
@@ -592,7 +666,7 @@ const Vues = {
   jouer() { dessineJeu(); dessineS(); },
   morceaux() {
     const L = triChansons(), s = stats().parChanson, x = sousRep === 'exo', M_ = L.filter(c => c.id !== CHG.id && genre(c) === sousRep && (x || filtre === 'tout' || jeuDe(c) === filtre || jeuDe(c) === 'deux')), G = x ? defis() : [];
-    const carte = o => { const c = vueT(o); return `<button class="carte ${x ? '' : 'avecp'}" data-act="chanson:${c.id}">${x ? '' : pochette(c, 58)}<span class="corps"><span class="row"><b class="grow">${esc(c.name)}</b><b>${c.best ? c.best + (c.but ? ' / ' + c.but : ' BPM') : c.but ? 'Visé ' + c.but : ''}</b></span>${c.but ? `<div class="barre"><i style="background:var(--c${x ? 2 : 1});width:${Math.min(100, (c.best || 0) / c.but * 100)}%"></i></div>` : ''}<small>${c.artiste && !x ? esc(c.artiste) + ' · ' : ''}${s[c.id] ? duree(s[c.id].min) + ' · ' + (stats().t - s[c.id].last ? 'il y a ' + (stats().t - s[c.id].last) + ' j' : 'joué aujourd’hui') : 'Pas encore travaillé'}</small>${!x && accordsDe(c).length && filtre !== 'solo' ? `<small class="puces">${accordsDe(c).slice(0, 6).map(i => `<i>${esc(nomEn(accord(i)))}</i>`).join('')}</small>` : ''}</span></button>`; };
+    const carte = o => { const c = vueT(o); return `<button class="carte ${x ? '' : 'avecp'}" data-act="chanson:${c.id}">${x ? '' : pochette(c, 58)}<span class="corps"><span class="row"><b class="grow">${esc(c.name)}</b><b>${c.best ? c.best + (c.but ? ' / ' + c.but : ' BPM') : c.but ? 'Visé ' + c.but : ''}</b></span>${c.but ? `<div class="barre"><i style="background:var(--c${x ? 2 : 1});width:${Math.min(100, (c.best || 0) / c.but * 100)}%"></i></div>` : ''}<small>${c.artiste && !x ? esc(c.artiste) + ' · ' : ''}${s[c.id] ? duree(s[c.id].min) + ' · ' + (stats().t - s[c.id].last ? 'il y a ' + (stats().t - s[c.id].last) + ' j' : 'joué aujourd’hui') : 'Pas encore travaillé'}</small>${!x && tabDe(c).length && jeuDe(c) !== 'acc' ? `<small class="puces"><i>Tablature</i></small>` : ''}${!x && accordsDe(c).length && filtre !== 'solo' ? `<small class="puces">${accordsDe(c).slice(0, 6).map(i => `<i>${esc(nomEn(accord(i)))}</i>`).join('')}</small>` : ''}</span></button>`; };
     const defi = `${G.map(g => `<button class="carte" data-act="defi:${esc(g.dernier.id)}"><span class="row"><b class="grow">${esc(g.nom)}</b><b>${g.best} / min</b></span><small>Changements d’accords · ${g.pts.length} essai${g.pts.length > 1 ? 's' : ''}</small></button>`).join('')}<button class="carte row" data-act="outil:timer" style="display:flex">${ico('chrono')}<span class="grow"><b>Changements d’accords</b><br><small>${s[CHG.id] ? duree(s[CHG.id].min) + ' de travail' : 'Autant que possible avant l’alarme'}</small></span>${ico('av')}</button>`;
     const groupes = Object.entries(x ? CATS : ETATS).map(([k, n]) => { const l = M_.filter(c => (x ? catDe(c) : etatDe(c)) === k).map(carte).join('') + (x && k === 'accords' ? defi : ''); return l ? `<p class="titre" style="margin-top:20px">${n}</p>${l}` : ''; }).join('');
     $('v-morceaux').innerHTML = `<div class="row" style="padding:8px 0 14px"><h1 class="grow">Répertoire</h1><button class="ic main" data-act="nouveau:${sousRep}" aria-label="${x ? 'Ajouter un exercice' : 'Ajouter une musique'}">${ico('plus')}</button></div><div class="seg" style="margin-bottom:0">${[['musique', 'Musiques'], ['exo', 'Exercices']].map(([k, n]) => `<button data-act="rep:${k}" aria-pressed="${k === sousRep}">${n}</button>`).join('')}</div>${!x && L.some(c => genre(c) === 'musique') ? `<div class="filtres">${[['tout', 'Toutes'], ['acc', 'Accompagnement'], ['solo', 'Solo']].map(([k, n]) => `<button data-act="filtre:${k}" aria-pressed="${k === filtre}">${n}</button>`).join('')}</div>` : ''}` + (groupes || filtre !== 'tout' && !x && L.some(c => genre(c) === 'musique') && '<p class="dim" style="margin-top:24px">Aucune musique ici pour l’instant.</p>' || `<div class="vide" style="padding-top:6vh"><svg viewBox="0 0 24 24" fill="none" stroke="var(--c1)" stroke-width="1.200" stroke-linejoin="round" aria-hidden="true">${P.morceaux}</svg><h2>Les musiques que tu veux apprendre</h2><p>Ajoute-en une avec son tempo visé. Tu verras ta progression à chaque séance.</p><button class="wide main" data-act="nouveau:musique">Ajouter une musique</button></div>`); Img.poser($('v-morceaux'));
@@ -626,7 +700,7 @@ const Vues = {
     <p class="titre">Boutons de l’écran Jouer</p><div class="grp">${inter('o.sig', C.outils.sig, 'Mesure')}${inter('o.sub', C.outils.sub, 'Subdivision')}${inter('o.son', C.outils.son, 'Son')}${inter('o.train', C.outils.train, 'Entraînement')}${inter('o.timer', C.outils.timer, 'Timer')}</div>
     <p class="titre">Séances</p><div class="grp">${inter('c.auto', C.auto, 'Démarrer avec le métronome')}${inter('c.lier', C.lier, 'Mettre en pause avec le métronome')}${inter('c.eveil', C.eveil, 'Garder l’écran allumé')}</div>
     <p class="titre">Données</p><div class="grp">${lig('Sauvegarde en ligne', 'sync', c ? (Sync.etat && Sync.etat !== 'ok' ? esc(Sync.etat) : q ? 'À jour, ' + new Date(q).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Connectée') : 'Pas encore activée')}${lig('Enregistrer une copie', 'export')}${lig('Restaurer une copie', 'import')}</div>
-    ${installee() ? '' : '<p class="titre">Installation</p><p class="carte">Sur iPhone, ouvre cette page dans Safari, touche Partager, puis « Sur l’écran d’accueil ».</p>'}<p class="dim" style="text-align:center">Tempo 1.3</p><input type="file" id="fichier" accept="application/json,.json" hidden>`;
+    ${installee() ? '' : '<p class="titre">Installation</p><p class="carte">Sur iPhone, ouvre cette page dans Safari, touche Partager, puis « Sur l’écran d’accueil ».</p>'}<p class="dim" style="text-align:center">Tempo 1.4</p><input type="file" id="fichier" accept="application/json,.json" hidden>`;
     H.scrollTop = haut;
     $('fichier').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const j = JSON.parse(await f.text()); if (!j.sessions || !j.songs) throw 0; const n = Object.keys(D.sessions).length; fusion(j); for (const [k, v] of Object.entries(j.images || {})) if (/^f[a-z0-9]+$/.test(k) && /^data:image\/jpeg;base64,[\w+/=]+$/.test(v)) await Img.ecrire(k, v).catch(() => {}); LS.set('sale', true); Sync.bientot(); tout(); toast(`Copie restaurée : ${Math.max(0, Object.keys(D.sessions).length - n)} séance(s) ajoutée(s).`); } catch { toast('Ce fichier n’est pas une copie de Tempo.'); } };
   }
@@ -640,6 +714,8 @@ const essai = async () => { await reveiller(); if (on) return; const g = ctx.cre
 const A = {
   tab: aller_, fermer, choisir: Feuilles.choisir, saisie: Feuilles.saisie, sync: Feuilles.sync, outil: k => Feuilles[k](), nouveau: k => Feuilles.editer(null, k), rep: k => { sousRep = k; LS.set('rep', k); Vues.morceaux(); $('v-morceaux').scrollTop = 0; },
   timergo: () => Minuteur.lancer(), timerstop: () => { Minuteur.arreter(); fermer(); }, duree: s => { T.sec = +s; gardeT(); dessineJeu(); Feuilles.timer(); }, alarme: async k => { T.alarme = k; gardeT(); Feuilles.timer(); await reveiller(); Minuteur.sonner(); },
+  'tab+': id => Tab.choisir(id), 'tab-': id => { const c = D.songs[id], tab = tabDe(c); mettre('songs', { ...c, tab: [] }); tout(); Feuilles.chanson(id); toast('Tablature retirée', 'Annuler', () => { mettre('songs', { ...D.songs[id], tab }); tout(); if (!$('sheet').hidden) Feuilles.chanson(id); }); },
+  lire: id => Lecteur.ouvrir(id), lfermer: () => Lecteur.fermer(), lrot: () => Lecteur.regler('tourne'), lnuit: () => Lecteur.regler('nuit'), ldef: () => Lecteur.defiler(), lvit: d => Lecteur.vitesse(+d), lplay: () => on ? arreter() : lancer(), lchrono: () => $('s-main').click(),
   voir: Feuilles.voir, accord: id => Feuilles.accord(id), fam: k => { fam = k; const f = $('v-apprendre').querySelector('.filtres').scrollLeft; Vues.apprendre(); $('v-apprendre').querySelector('.filtres').scrollLeft = f; }, filtre: k => { filtre = k; Vues.morceaux(); },
   appris: id => { const b0 = new Set(badges().filter(b => b.ok).map(b => b.id)), a = accord(id); mettre('accords', { ...a, appris: !a.appris }); tout(); Feuilles.voir(id); const n = badges().find(b => b.ok && !b0.has(b.id)); if (n) { toast(`Badge « ${n.nom} » obtenu`); if (C.feter) confettis(); } },
   accdel: id => { const a = accord(id); enlever('accords', id); tout(); fermer(); toast(`${nomEn(a)} supprimé`, 'Annuler', () => { mettre('accords', { ...a }); tout(); }); },
@@ -682,10 +758,10 @@ $('s-end').onclick = () => { if (on) arreter(); seancePause(); Feuilles.seance('
   z.onclick = e => { if (!R) return; if (e.target.closest('#t-stop')) Minuteur.arreter(); else Minuteur.pause(); };
   z.onpointerdown = e => { if (R) return; y = e.clientY; v0 = Math.log(M.bpm); z.setPointerCapture(e.pointerId); }; z.onpointerup = z.onpointercancel = () => { y = null; };
   z.onpointermove = e => { if (y === null) return; const h = z.clientHeight * 180 / 336; const d = (e.clientY - y) / h * Math.log(MAX / MIN); if (Math.abs(e.clientY - y) > 3) { const n = Math.round(Math.exp(v0 + d)); if (n !== M.bpm) tempo(n); } }; }
-document.addEventListener('keydown', e => { if (e.key === 'Escape') return fermer(); if (!$('sheet').hidden || /INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName) || onglet !== 'jouer') return; if (e.code === 'Space') { e.preventDefault(); $('play').click(); } if (e.key === 'ArrowUp') tempo(M.bpm + 1); if (e.key === 'ArrowDown') tempo(M.bpm - 1); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') return Lecteur.id ? Lecteur.fermer() : fermer(); if (Lecteur.id) return; if (!$('sheet').hidden || /INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName) || onglet !== 'jouer') return; if (e.code === 'Space') { e.preventDefault(); $('play').click(); } if (e.key === 'ArrowUp') tempo(M.bpm + 1); if (e.key === 'ArrowDown') tempo(M.bpm - 1); });
 for (const t of ['gesturestart', 'contextmenu']) document.addEventListener(t, e => { if (!/INPUT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); });
 // Aucun défilement élastique hors des zones prévues
-document.addEventListener('touchmove', e => { if (e.touches.length > 1 || !e.target.closest('.scroll,#corps,.filtres,input[type=range]')) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => { if (e.touches.length > 1 || !e.target.closest('.scroll,#corps,.filtres,#l-pages,input[type=range]')) e.preventDefault(); }, { passive: false });
 
 /* ---------- cycle de vie ---------- */
 document.addEventListener('visibilitychange', async () => {
@@ -703,5 +779,5 @@ if (!LS.get('vu', false) && !stats().L.length) Feuilles.accueil();
 Sync.bientot(300);
 if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
 // Une nouvelle version s'applique toute seule, sauf si tu es en train de jouer.
-if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { if (!on && !R && !S?.since && $('sheet').hidden) location.reload(); });
+if (navigator.serviceWorker?.controller) navigator.serviceWorker.addEventListener('controllerchange', () => { if (!on && !R && !S?.since && $('sheet').hidden && !Lecteur.id) location.reload(); });
 })();

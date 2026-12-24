@@ -60,6 +60,11 @@
 <div id="flash"></div>
 <div id="voile" hidden></div>
 <div id="sheet" role="dialog" aria-modal="true" tabindex="-1" hidden><div id="poignee"></div><div id="corps"></div></div>
+<div id="lecteur" role="dialog" aria-modal="true" aria-label="Tablature" hidden>
+  <div id="l-pages"></div>
+  <div id="l-haut"><button class="ic" id="l-x" data-act="lfermer" aria-label="Fermer la tablature"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg></button><b id="l-titre"></b><button id="l-chrono" data-act="lchrono" aria-label="Chronomètre de la séance"><i></i><span></span></button><button class="ic" id="l-nuit" data-act="lnuit" aria-label="Fond sombre"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.500A8.500 8.500 0 0 1 9.500 4a8.500 8.500 0 1 0 10.500 10.500z"/></svg></button><button class="ic" id="l-rot" data-act="lrot" aria-label="Tourner la page"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12a8 8 0 0 1 14-5.300L20 9M20 4v5h-5"/><rect x="8" y="12" width="11" height="8" rx="1.500"/></svg></button></div>
+  <div id="l-bas"><div id="l-metro"><button data-pas="-1" aria-label="Ralentir">−</button><b id="l-bpm"></b><button data-pas="1" aria-label="Accélérer">+</button><button class="main" id="l-play" data-act="lplay"></button><i id="l-point"></i></div><div id="l-defil"><span id="l-vits" hidden><button data-act="lvit:-1" aria-label="Défiler moins vite">−</button><b id="l-vit"></b><button data-act="lvit:1" aria-label="Défiler plus vite">+</button></span><button class="ic" id="l-def" data-act="ldef"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v14M6 12l6 6 6-6"/></svg></button></div></div>
+</div>
 <div id="toast" role="status" hidden><span></span><button></button></div>
 <noscript>Tempo a besoin de JavaScript.</noscript>
 <script src="app.js"></script>
