@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Tempo</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="Métronome et suivi de pratique musicale.">
+<meta name="theme-color" content="#f6c62f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tempo">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="format-detection" content="telephone=no">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="apple-touch-startup-image" media="(device-width:375px) and (device-height:667px) and (-webkit-device-pixel-ratio:2) and (orientation:portrait)" href="icons/splash-750x1334.png">
+<link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:896px) and (-webkit-device-pixel-ratio:2) and (orientation:portrait)" href="icons/splash-828x1792.png">
+<link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:736px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1242x2208.png">
+<link rel="apple-touch-startup-image" media="(device-width:375px) and (device-height:812px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1125x2436.png">
+<link rel="apple-touch-startup-image" media="(device-width:414px) and (device-height:896px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1242x2688.png">
+<link rel="apple-touch-startup-image" media="(device-width:390px) and (device-height:844px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1170x2532.png">
+<link rel="apple-touch-startup-image" media="(device-width:393px) and (device-height:852px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1179x2556.png">
+<link rel="apple-touch-startup-image" media="(device-width:402px) and (device-height:874px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1206x2622.png">
+<link rel="apple-touch-startup-image" media="(device-width:420px) and (device-height:912px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1260x2736.png">
+<link rel="apple-touch-startup-image" media="(device-width:428px) and (device-height:926px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1284x2778.png">
+<link rel="apple-touch-startup-image" media="(device-width:430px) and (device-height:932px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1290x2796.png">
+<link rel="apple-touch-startup-image" media="(device-width:440px) and (device-height:956px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1320x2868.png">
+<link rel="apple-touch-startup-image" media="(device-width:360px) and (device-height:780px) and (-webkit-device-pixel-ratio:3) and (orientation:portrait)" href="icons/splash-1080x2340.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <main>
+    <section id="v-jouer" class="view">
+      <header id="seance">
+        <button id="anneau" data-act="tab:suivi" aria-label="Voir mes progrès"><svg viewBox="0 0 44 44" aria-hidden="true"><circle cx="22" cy="22" r="18"/><circle id="arc" cx="22" cy="22" r="18" pathLength="100"/></svg><b id="arc-t">0</b></button>
+        <div class="grow"><b id="s-time">Prêt à jouer</b><span id="s-sub"></span></div>
+        <button id="s-main" class="ic" aria-label="Démarrer le chronomètre"></button>
+        <button id="s-end" class="main small" hidden>Terminer</button>
+      </header>
+      <button id="chanson" data-act="choisir"></button>
+      <div id="visuel" aria-hidden="true"></div>
+      <div id="tempo"><button data-pas="-1" aria-label="Ralentir">−</button><button id="bpm" data-act="saisie" aria-label="Tempo"></button><button data-pas="1" aria-label="Accélérer">+</button></div>
+      <p id="nom"></p>
+      <div id="beats"></div>
+      <div id="outils"></div>
+      <div id="jeu"><button id="tap">Tap</button><button id="play" class="main">Lancer</button></div>
+    </section>
+    <section id="v-morceaux" class="view scroll" hidden></section>
+    <section id="v-suivi" class="view scroll" hidden></section>
+    <section id="v-reglages" class="view scroll" hidden></section>
+  </main>
+  <nav id="nav" aria-label="Navigation"></nav>
+</div>
+<div id="flash"></div>
+<div id="voile" hidden></div>
+<div id="sheet" role="dialog" aria-modal="true" tabindex="-1" hidden><div id="poignee"></div><div id="corps"></div></div>
+<div id="toast" role="status" hidden><span></span><button></button></div>
+<noscript>Tempo a besoin de JavaScript.</noscript>
+<script src="app.js"></script>
+</body>
+</html>

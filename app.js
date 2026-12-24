@@ -1,0 +1,504 @@
+'use strict';
+/* Tempo : métronome et suivi de pratique. Tout est enregistré sur l'appareil,
+   puis copié (si activé) dans un dépôt GitHub privé. */
+(() => {
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const p2 = n => String(n).padStart(2, '0');
+const uid = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const LS = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem('tempo.' + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem('tempo.' + k, JSON.stringify(v)); return true; } catch { return false; } },
+  del(k) { try { localStorage.removeItem('tempo.' + k); } catch {} }
+};
+const duree = m => { m = Math.round(m); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h' + (m % 60 ? ' ' + p2(m % 60) : ''); };
+// Un jour = un nombre entier, pour des calculs sans fuseau horaire.
+const jourDe = d => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5;
+const auj = () => jourDe(new Date());
+const jTxt = j => new Date(j * 864e5).toISOString().slice(0, 10);
+const jNum = s => { const [y, m, d] = s.split('-').map(Number); return Date.UTC(y, m - 1, d) / 864e5; };
+const lundi = j => j - (((j + 3) % 7) + 7) % 7;
+const fmt = (j, o) => new Date(j * 864e5).toLocaleDateString('fr-FR', { timeZone: 'UTC', ...o });
+
+/* ---------- icônes ---------- */
+const P = {
+  jouer: '<path d="M9 3h6l4 18H5zM12 16l5-10M7 16h10"/>', morceaux: '<path d="M9 18V5l11-2v13"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="17.5" cy="16" r="2.5"/>',
+  suivi: '<path d="M5 20v-7M12 20V4M19 20V9"/>', reglages: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
+  lire: '<path d="M8 5l11 7-11 7z" fill="currentColor"/>', pause: '<path d="M8 5v14M16 5v14" stroke-width="4"/>', chrono: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>', av: '<path d="M9 5l7 7-7 7"/>', ar: '<path d="M15 5l-7 7 7 7"/>'
+};
+const ico = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
+
+/* ---------- données ---------- */
+const CFG0 = { but: 20, repos: 1, theme: 'laiton', nuit: false, visuel: 'balancier', flash: false, auto: true, lier: false, eveil: true, outils: { sig: true, sub: true, son: true, train: true }, feter: true, u: 0 };
+const D = Object.assign({ v: 1, sessions: {}, songs: {}, cfg: {} }, LS.get('data', {}));
+D.cfg = { ...CFG0, ...D.cfg, outils: { ...CFG0.outils, ...D.cfg.outils } };
+const C = D.cfg;
+let cache = null;
+const sauver = (sync = true) => {
+  cache = null;
+  if (!LS.set('data', D)) toast('Stockage plein ou bloqué : la séance n’est pas enregistrée.');
+  if (sync) { LS.set('sale', true); Sync.bientot(); }
+};
+const mettre = (type, o) => { o.u = Date.now(); D[type][o.id] = o; sauver(); };
+const enlever = (type, id) => { D[type][id] = { id, del: true, u: Date.now() }; sauver(); };
+const regler = (k, v) => { C[k] = v; C.u = Date.now(); sauver(); };
+const chansons = () => Object.values(D.songs).filter(x => !x.del);
+const nomDe = s => (s.song && D.songs[s.song] && !D.songs[s.song].del ? D.songs[s.song].name : s.what) || 'Séance libre';
+
+/* ---------- statistiques ---------- */
+const RANGS = ['Murmure', 'Adagio', 'Andante', 'Moderato', 'Allegro', 'Vivace', 'Presto', 'Prestissimo'];
+const seuil = n => 20 * n * (n - 1); // minutes pour atteindre le niveau n
+function serieDepuis(J, j, premier, saut) { // jours joués, avec C.repos jours de repos permis par semaine
+  let n = 0, rates = 0, sem = null;
+  if (saut && !J[j]) j--;
+  for (; j >= premier; j--) {
+    const l = lundi(j); if (l !== sem) { sem = l; rates = 0; }
+    if (J[j]) n++; else if (++rates > C.repos) break;
+  }
+  return n;
+}
+function stats() {
+  const t = auj(); if (cache && cache.t === t) return cache;
+  const L = Object.values(D.sessions).filter(x => !x.del && x.min > 0 && /^\d{4}-\d\d-\d\d$/.test(x.day)).sort((a, b) => b.day.localeCompare(a.day) || b.at - a.at);
+  const J = {}, parChanson = {}; let total = 0;
+  for (const s of L) { const j = jNum(s.day); J[j] = (J[j] || 0) + s.min; total += s.min; const k = s.song && D.songs[s.song] && !D.songs[s.song].del ? s.song : ''; if (k) { const c = parChanson[k] ||= { min: 0, n: 0, last: 0, pts: [] }; c.min += s.min; c.n++; c.last = Math.max(c.last, j); if (s.tempo) c.pts.unshift([j, s.tempo]); } }
+  const jours = Object.keys(J).map(Number).sort((a, b) => a - b), premier = jours[0] ?? t;
+  let record = 0; for (const j of jours) record = Math.max(record, serieDepuis(J, j, premier));
+  const S = {}; for (const j of jours) { const l = lundi(j); S[l] = (S[l] || 0) + J[j]; }
+  let niv = 1; while (total >= seuil(niv + 1)) niv++;
+  const semPleine = Object.keys(S).some(l => [0, 1, 2, 3, 4, 5, 6].every(i => J[+l + i]));
+  let retour = false; for (let i = 1; i < jours.length; i++) if (jours[i] - jours[i - 1] > 7) retour = true;
+  const h = s => new Date(s.at).getHours();
+  cache = { t, L, J, total, parChanson, premier, record, niv, serie: serieDepuis(J, t, premier, true), jour: J[t] || 0, nJours: jours.length,
+    maxS: Math.max(0, ...L.map(s => s.min)), maxJ: Math.max(0, ...Object.values(J)), maxSem: Math.max(0, ...Object.values(S)), semPleine, retour,
+    matin: L.some(s => !s.main && h(s) >= 5 && h(s) < 8), soir: L.some(s => !s.main && (h(s) >= 22 || h(s) < 4)), sem: S[lundi(t)] || 0 };
+  return cache;
+}
+const rang = n => RANGS[Math.min(RANGS.length - 1, Math.floor((n - 1) / 4))];
+function badges() {
+  const s = stats(), ch = chansons(), finis = ch.filter(x => x.but && x.best >= x.but).length, gain = Math.max(0, ...ch.map(x => (x.best || 0) - (x.depart || x.best || 0)));
+  const b = (id, sigle, nom, quoi, v, max) => ({ id, sigle, nom, quoi, v: Math.min(v, max), max, ok: v >= max });
+  return [
+    b('un', '1', 'Première note', 'Enregistrer une séance', s.L.length, 1),
+    b('s3', '3 j', 'Lancé', 'Série de 3 jours', s.record, 3), b('s7', '7 j', 'Bien accroché', 'Série de 7 jours', s.record, 7),
+    b('s30', '30 j', 'Rituel', 'Série de 30 jours', s.record, 30), b('s100', '100 j', 'Inarrêtable', 'Série de 100 jours', s.record, 100),
+    b('h1', '1 h', 'Échauffé', '1 heure au total', Math.floor(s.total), 60), b('h10', '10 h', 'Mains sûres', '10 heures au total', Math.floor(s.total), 600),
+    b('h50', '50 h', 'Endurant', '50 heures au total', Math.floor(s.total), 3000), b('h100', '100 h', 'Centenaire', '100 heures au total', Math.floor(s.total), 6000),
+    b('long', '60', 'Grande scène', 'Une séance d’une heure', s.maxS, 60), b('plein', '7/7', 'Semaine pleine', 'Jouer du lundi au dimanche', +s.semPleine, 1),
+    b('rep', '5', 'Répertoire', 'Ajouter 5 morceaux', ch.length, 5), b('but', 'BPM', 'Dans le tempo', 'Atteindre le tempo visé d’un morceau', finis, 1),
+    b('but5', '×5', 'Virtuose', 'Atteindre 5 tempos visés', finis, 5), b('g20', '+20', 'Accélération', 'Gagner 20 BPM sur un morceau', gain, 20),
+    b('mat', '6 h', 'Lève-tôt', 'Jouer avant 8 h', +s.matin, 1), b('soir', '22 h', 'Noctambule', 'Jouer après 22 h', +s.soir, 1), b('ret', '↻', 'De retour', 'Reprendre après une pause', +s.retour, 1)
+  ];
+}
+
+/* ---------- thèmes ---------- */
+const TH = {
+  laiton: ['Laiton', '#f6c62f', '#3a0d18', '#fff0c0', '#74192c', '#fff6da', '#b32413'], papier: ['Papier', '#ffffff', '#17171b', '#f0efec', '#17171b', '#ffffff', '#cf2a18'],
+  rose: ['Velours', '#f6b8c3', '#3b1030', '#ffe4e8', '#5a1846', '#ffffff', '#a50f38'], nuit: ['Nuit', '#17151a', '#f4efe6', '#2a2630', '#ff6f52', '#2a0b05', '#ff8468'],
+  lagon: ['Lagon', '#0b3b4a', '#eaf6f2', '#145265', '#ffd166', '#12303a', '#ffd166'], noir: ['Noir', '#000000', '#ffffff', '#1c1c1e', '#ffffff', '#000000', '#5fd9cc']
+};
+const sombre = matchMedia('(prefers-color-scheme:dark)');
+function theme() {
+  const k = C.nuit && sombre.matches ? 'nuit' : TH[C.theme] ? C.theme : 'laiton', t = TH[k], r = document.documentElement.style;
+  ['--bg', '--ink', '--card', '--main', '--on', '--hot'].forEach((v, i) => r.setProperty(v, t[i + 1]));
+  r.colorScheme = ['nuit', 'lagon', 'noir'].includes(k) ? 'dark' : 'light';
+  document.querySelector('meta[name=theme-color]').content = t[1];
+}
+sombre.addEventListener('change', theme);
+
+/* ---------- métronome ---------- */
+const M = Object.assign({ bpm: 90, beats: 4, acc: [2, 1, 1, 1], sub: '1', son: 'bois', vol: 85, decompte: false, song: null,
+  ramp: { on: false, pas: 2, mes: 4, but: 120, fin: 'rester' }, muet: { on: false, mode: 'mesures', joue: 3, tait: 1, pct: 20 } }, LS.get('metro', {}));
+const gardeM = () => LS.set('metro', M);
+const SUBS = { 1: ['Aucune', '1', [0]], 2: ['Croches', '2', [0, 1 / 2]], s: ['Swing', 'Swing', [0, 2 / 3]], 3: ['Triolets', '3', [0, 1 / 3, 2 / 3]], 4: ['Doubles', '4', [0, .25, .5, .75]] };
+const SONS = { bois: 'Bois', clic: 'Clic', bip: 'Bip', cloche: 'Cloche', batterie: 'Batterie' };
+const NOMS = [[40, 'Grave'], [60, 'Largo'], [76, 'Adagio'], [108, 'Andante'], [120, 'Moderato'], [156, 'Allegro'], [176, 'Vivace'], [200, 'Presto'], [999, 'Prestissimo']];
+const MIN = 20, MAX = 300;
+let ctx, bus, bruit, ticker, on = false, tBeat = 0, beat = 0, bar = 0, nBeat = 0, bpmJeu = 90, depart = 90, file = [], verrou = null, muetFixe = false;
+
+function audio() {
+  if (ctx && ctx.state !== 'closed') return;
+  try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch {}
+  ctx = new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' });
+  bruit = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * .12), ctx.sampleRate);
+  const c = bruit.getChannelData(0); for (let i = 0; i < c.length; i++) c[i] = Math.random() * 2 - 1;
+  if (!ticker) { try { ticker = new Worker('tick.js'); ticker.onmessage = pompe; } catch { ticker = setInterval(pompe, 25); } }
+}
+function note(t, type, f0, f1, d, amp, sortie) {
+  const g = ctx.createGain(); let src;
+  if (type === 'bruit') { src = ctx.createBufferSource(); src.buffer = bruit; const f = ctx.createBiquadFilter(); f.type = f1 ? 'bandpass' : 'highpass'; f.frequency.value = f0; f.Q.value = f1 || .7; src.connect(f).connect(g); }
+  else { src = ctx.createOscillator(); src.type = type; src.frequency.setValueAtTime(f0, t); if (f1 !== f0) src.frequency.exponentialRampToValueAtTime(f1, t + Math.min(d, .05)); src.connect(g); }
+  g.gain.setValueAtTime(.0001, t); g.gain.exponentialRampToValueAtTime(amp, t + .0015); g.gain.exponentialRampToValueAtTime(.0001, t + d);
+  g.connect(sortie); src.start(t); src.stop(t + d + .02);
+}
+function son(t, n, k = M.son, s = bus) { // n : 2 accent, 1 temps, 0 subdivision, 3 décompte
+  const a = [.32, .7, 1, .8][n];
+  if (n === 3) return note(t, 'sine', 1560, 1560, .07, a, s);
+  if (k === 'clic') return note(t, 'bruit', [2300, 3100, 4900][n], 2, .035, a * 1.8, s);
+  if (k === 'bip') return note(t, 'sine', [660, 880, 1320][n], [660, 880, 1320][n], .085, a, s);
+  if (k === 'cloche') { const f = [560, 560, 800][n]; note(t, 'square', f, f, .11, a * .3, s); return note(t, 'square', f * 1.48, f * 1.48, .09, a * .25, s); }
+  if (k === 'batterie') { if (n === 2) return note(t, 'sine', 170, 48, .16, 1, s); if (n === 1) { note(t, 'triangle', 240, 180, .07, .45, s); return note(t, 'bruit', 2000, .8, .1, .6, s); } return note(t, 'bruit', 7500, 0, .035, .35, s); }
+  note(t, 'triangle', [990, 1310, 1980][n], [620, 820, 1240][n], .06, a, s);
+}
+function pompe() {
+  if (!on || !ctx || ctx.state !== 'running' || !bus) return;
+  const now = ctx.currentTime, avance = document.hidden ? 1.6 : .14;
+  if (tBeat < now - .02) tBeat = now + .06; // retour d'arrière-plan : on repart proprement
+  while (tBeat < now + avance) {
+    const compte = bar < 0;
+    if (beat === 0 && bar > 0 && M.ramp.on && bar % M.ramp.mes === 0) {
+      const but = M.ramp.but, sens = Math.sign(but - depart);
+      if (sens && (but - bpmJeu) * sens > 0) bpmJeu = sens > 0 ? Math.min(but, bpmJeu + M.ramp.pas) : Math.max(but, bpmJeu - M.ramp.pas);
+      else if (sens && M.ramp.fin === 'boucle') bpmJeu = depart;
+    }
+    const T = 60 / bpmJeu, a = M.acc[beat] ?? 1;
+    const tait = !compte && M.muet.on && (M.muet.mode === 'mesures' ? bar % (M.muet.joue + M.muet.tait) >= M.muet.joue : Math.random() * 100 < M.muet.pct);
+    file.push({ t: tBeat, i: beat, n: nBeat++, d: T, bpm: bpmJeu, bar, tait });
+    if (compte) son(tBeat, 3);
+    else if (a && !tait) SUBS[M.sub][2].forEach((p, i) => son(tBeat + p * T, i ? 0 : a));
+    tBeat += T; if (++beat >= M.beats) { beat = 0; bar++; }
+  }
+}
+const gain = () => (M.vol / 100) ** 2 * .9;
+async function reveiller() {
+  audio();
+  if (ctx.state !== 'running') { await Promise.race([ctx.resume().catch(() => {}), new Promise(r => setTimeout(r, 500))]);
+    if (ctx.state !== 'running') { const vieux = ctx; ctx = null; audio(); vieux.close?.().catch(() => {}); await Promise.race([ctx.resume().catch(() => {}), new Promise(r => setTimeout(r, 500))]); } }
+}
+function amorcer() {
+  bus?.disconnect(); bus = ctx.createGain(); bus.gain.value = gain(); bus.connect(ctx.destination);
+  beat = nBeat = 0; bar = M.decompte ? -1 : 0; file = []; tBeat = ctx.currentTime + .07;
+}
+async function lancer() {
+  on = true; depart = bpmJeu = M.bpm; dessineJeu();
+  if (C.auto) seanceGo(); noteTempo();
+  await reveiller(); if (!on) return;
+  amorcer(); pompe(); eveil(); requestAnimationFrame(image);
+}
+function arreter() {
+  on = false; bus?.disconnect(); bus = null; file = [];
+  if (M.ramp.on) poserTempo(M.bpm);
+  if (C.lier) seancePause(); dessineJeu(); allume(-1); Vis.repos(); $('nom').textContent = nomTempo(); eveil();
+}
+async function eveil() { // écran allumé pendant le jeu ou une séance
+  const veut = C.eveil && !document.hidden && (on || S?.since);
+  if (veut && !verrou) { try { verrou = await navigator.wakeLock.request('screen'); verrou.addEventListener('release', () => { verrou = null; }); } catch { verrou = null; } }
+  else if (!veut && verrou) { verrou.release().catch(() => {}); verrou = null; }
+}
+const nomTempo = () => NOMS.find(n => M.bpm < n[0])[1];
+function poserTempo(v) { M.bpm = clamp(Math.round(v) || M.bpm, MIN, MAX); $('bpm').textContent = M.bpm; if (!on) $('nom').textContent = nomTempo(); Vis.tempo(); gardeM(); }
+function tempo(v) { poserTempo(v); bpmJeu = depart = M.bpm; noteTempo(); }
+let allumé = -1;
+function allume(i) { if (i === allumé) return; const b = $('beats').children; b[allumé]?.classList.remove('on'); b[i]?.classList.add('on'); allumé = i; }
+let flashN = -1, dernierB = 0;
+function image() {
+  if (!on) return; requestAnimationFrame(image);
+  if (!ctx || document.hidden || onglet !== 'jouer') return;
+  const now = ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0);
+  while (file.length > 1 && file[1].t <= now) file.shift();
+  const e = file[0]; if (!e || e.t > now) return;
+  const p = Math.min(1, (now - e.t) / e.d);
+  allume(p < .5 && !e.tait ? e.i : -1); Vis.bouge(e, p);
+  if (e.n !== flashN) {
+    flashN = e.n;
+    if (C.flash && !e.tait && !calme.matches) $('flash').animate([{ opacity: e.i ? .16 : .38 }, { opacity: 0 }], { duration: 160 });
+    if (e.bpm !== dernierB) { dernierB = e.bpm; $('bpm').textContent = e.bpm; if (e.bpm !== M.bpm) { S && (S.hi = Math.max(S.hi || 0, e.bpm)); } Vis.tempo(e.bpm); }
+    const m = M.muet.on && M.muet.mode === 'mesures', c = M.muet.joue + M.muet.tait;
+    $('nom').textContent = e.bar < 0 ? 'Décompte' : m && e.bar % c >= M.muet.joue ? 'À toi, sans le clic' : M.ramp.on ? (e.bpm === M.ramp.but ? 'Tempo visé atteint' : `Vers ${M.ramp.but}, prochain palier dans ${M.ramp.mes - e.bar % M.ramp.mes} mes.`) : nomTempo();
+  }
+}
+const calme = matchMedia('(prefers-reduced-motion:reduce)');
+
+/* visuels */
+const yDe = b => 52 + 180 * Math.log(b / MIN) / Math.log(MAX / MIN);
+const Vis = {
+  creer() {
+    if (C.visuel === 'cercle') {
+      const n = M.beats, pts = [...Array(n)].map((_, i) => { const a = i / n * 2 * Math.PI - Math.PI / 2; return `<circle class="pt" cx="${160 + 128 * Math.cos(a)}" cy="${160 + 128 * Math.sin(a)}" r="${M.acc[i] === 2 ? 15 : M.acc[i] ? 11 : 6}" fill="var(--ink)"/>`; }).join('');
+      $('visuel').innerHTML = `<svg viewBox="0 0 320 320"><circle cx="160" cy="160" r="128" fill="none" stroke="var(--line)" stroke-width="4"/>${pts}<g id="aig" style="transform-origin:160px 160px"><circle cx="160" cy="32" r="8" fill="var(--hot)" stroke="var(--bg)" stroke-width="3"/></g><circle id="coeur" cx="160" cy="160" r="82" fill="var(--main)" style="transform-origin:160px 160px"/><text id="num" x="160" y="190" text-anchor="middle" font-size="86" font-weight="800" fill="var(--on)">1</text></svg>`;
+    } else if (C.visuel === 'minimal') {
+      $('visuel').innerHTML = '<svg viewBox="0 0 320 200"><path d="M40 100h240" stroke="var(--line)" stroke-width="6" stroke-linecap="round"/><path d="M160 76v48" stroke="var(--ink)" stroke-width="4" stroke-linecap="round"/><circle id="bille" cx="160" cy="100" r="22" fill="var(--hot)"/></svg>';
+    } else {
+      const ech = [20, 40, 60, 80, 100, 120, 160, 200, 250, 300].map((b, i) => { const y = yDe(b), w = 36 + (y - 30) * 46 / 222, s = i % 2 ? 1 : -1; return `<path d="M${160 + s * (w - 8)} ${y}H${160 + s * 10}" stroke="var(--ink)" stroke-width="1.5" opacity=".4"/><text x="${160 + s * (w - 14)}" y="${y - 3}" text-anchor="${s > 0 ? 'end' : 'start'}">${b}</text>`; }).join('');
+      $('visuel').innerHTML = `<svg viewBox="0 0 320 336"><path d="M112 8h96l74 316H38z" fill="var(--main)"/><path d="M208 8l74 316h-26L188 8z" fill="var(--deep)"/><path d="M124 28h72l46 224H78z" fill="var(--card)"/><g fill="var(--ink)" font-size="12" font-weight="700">${ech}</g><path d="M52 266h216l14 58H38z" fill="var(--deep)"/><rect x="38" y="320" width="244" height="10" rx="3" fill="var(--main)"/><g id="bras" style="transform-origin:160px 292px"><path d="M160 292V24" stroke="var(--ink)" stroke-width="5" stroke-linecap="round"/><g id="poids"><path d="M134-16h52l-9 32h-34z" fill="var(--hot)" stroke="var(--ink)" stroke-width="3" stroke-linejoin="round"/></g></g><circle cx="160" cy="292" r="9" fill="var(--hot)" stroke="var(--ink)" stroke-width="3"/></svg>`;
+    }
+    this.tempo();
+  },
+  tempo(b = M.bpm) { $('poids')?.setAttribute('transform', `translate(0 ${yDe(b)})`); },
+  repos() { for (const id of ['bras', 'aig', 'coeur', 'bille']) if ($(id)) $(id).style.transform = ''; if ($('num')) $('num').textContent = '1'; },
+  bouge(e, p) {
+    const x = (e.n % 2 ? -1 : 1) * Math.sin(Math.PI * p);
+    if ($('num')) { $('num').textContent = e.i + 1; $('num').style.opacity = e.tait ? .35 : 1; $('aig').style.transform = `rotate(${(e.i + p) / M.beats * 360}deg)`; if (!calme.matches) $('coeur').style.transform = `scale(${1 + (e.tait ? 0 : .13) * (1 - Math.min(1, p * 3))})`; }
+    else if (calme.matches) return;
+    else if ($('bille')) $('bille').style.transform = `translateX(${x * 118}px)`;
+    else if ($('bras')) $('bras').style.transform = `rotate(${x * 20}deg)`;
+  }
+};
+function dessineBeats() { allumé = -1; $('beats').innerHTML = M.acc.map((a, i) => `<button class="a${a}" data-beat="${i}" aria-label="Temps ${i + 1}, ${['muet', 'normal', 'accentué'][a]}"></button>`).join(''); }
+function dessineJeu() {
+  $('play').textContent = on ? 'Arrêter' : 'Lancer';
+  const t = M.ramp.on && M.muet.on ? '2 actifs' : M.ramp.on ? 'Vers ' + M.ramp.but : M.muet.on ? 'Muets' : 'Aucun';
+  const o = [['sig', 'Mesure', M.beats + ' temps'], ['sub', 'Subdiv.', SUBS[M.sub][0]], ['son', 'Son', SONS[M.son]], ['train', 'Entraîn.', t]].filter(x => C.outils[x[0]]);
+  $('outils').innerHTML = o.map(x => `<button data-act="outil:${x[0]}" class="${x[0] === 'train' && (M.ramp.on || M.muet.on) ? 'actif' : ''}">${x[1]}<b>${x[2]}</b></button>`).join(''); $('outils').hidden = !o.length;
+  const c = D.songs[M.song]; $('chanson').textContent = c && !c.del ? c.name + (c.but ? ` · visé ${c.but}` : '') : 'Choisir un morceau';
+}
+
+/* ---------- séance en cours ---------- */
+let S = LS.get('seance', null), info = '';
+if (S?.since && Date.now() - S.seen > 120000) { S.acc += Math.max(0, S.seen - S.since); S.since = null; info = 'En pause depuis la fermeture'; }
+const ecoule = () => S ? S.acc + (S.since ? Date.now() - S.since : 0) : 0;
+const gardeS = () => { if (S) { S.seen = Date.now(); LS.set('seance', S); } else LS.del('seance'); };
+function seanceGo() { const n = Date.now(); info = ''; if (!S) S = { id: uid('s'), at: n, acc: 0, since: n, lo: 0, hi: 0 }; else if (!S.since) S.since = n; gardeS(); dessineS(); eveil(); }
+function seancePause() { if (S?.since) { S.acc += Date.now() - S.since; S.since = null; } gardeS(); dessineS(); eveil(); }
+function noteTempo() { if (S && on) { S.lo = S.lo ? Math.min(S.lo, M.bpm) : M.bpm; S.hi = Math.max(S.hi || 0, M.bpm); } }
+let etatS = '';
+function dessineS() {
+  const s = Math.floor(ecoule() / 1000), h = Math.floor(s / 3600), min = stats().jour + Math.floor(s / 60);
+  $('s-time').textContent = S ? (h ? h + ':' : '') + p2(Math.floor(s / 60) % 60) + ':' + p2(s % 60) : 'Prêt à jouer';
+  $('s-sub').textContent = S ? info || (S.since ? 'Séance en cours' : 'En pause') : min >= C.but ? 'Objectif du jour atteint' : `Encore ${duree(C.but - min)} aujourd’hui`;
+  $('arc').style.strokeDasharray = `${Math.min(100, min / C.but * 100)} 100`; $('arc').style.opacity = min ? 1 : 0; $('arc-t').textContent = min;
+  const e = S ? S.since ? 'pause' : 'lire' : 'chrono'; if (e !== etatS) { etatS = e; $('s-main').innerHTML = ico(e); $('s-main').ariaLabel = { pause: 'Mettre en pause', lire: 'Reprendre', chrono: 'Démarrer le chronomètre sans métronome' }[e]; $('s-end').hidden = !S; }
+}
+let sec = 0; setInterval(() => { if (S?.since && !document.hidden) { dessineS(); if (++sec % 5 === 0) gardeS(); } }, 1000);
+
+/* ---------- synchronisation GitHub ---------- */
+const Sync = {
+  etat: '', cours: null, minuteur: 0,
+  conf: () => LS.get('sync', null),
+  b64: s => { const o = new TextEncoder().encode(s); let r = ''; for (let i = 0; i < o.length; i += 8192) r += String.fromCharCode(...o.subarray(i, i + 8192)); return btoa(r); },
+  txt: b => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g, '')), c => c.charCodeAt(0))),
+  async api(url, opt = {}) {
+    const c = this.conf(), stop = new AbortController(), t = setTimeout(() => stop.abort(), 20000);
+    try { return await fetch(url, { cache: 'no-store', ...opt, signal: stop.signal, headers: { Authorization: 'Bearer ' + c.cle, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' } }); } finally { clearTimeout(t); }
+  },
+  url() { return `https://api.github.com/repos/${this.conf().depot.split('/').map(encodeURIComponent).join('/')}/contents/pratique.json`; },
+  bientot(ms = 1500) { if (!this.conf()) return; clearTimeout(this.minuteur); this.minuteur = setTimeout(() => this.lancer(), ms); },
+  lancer() { return this.cours ||= this.faire().finally(() => { this.cours = null; if (LS.get('sale', false) && this.etat === 'ok') this.bientot(4000); if (onglet === 'reglages') Vues.reglages(); }); },
+  async faire(essai = 0) {
+    if (!this.conf()) return; if (navigator.onLine === false) { this.etat = 'Hors ligne, envoi dès le retour du réseau'; return; }
+    try {
+      const r = await this.api(this.url()); let sha, loin = null;
+      if (r.status === 200) { const j = await r.json(); sha = j.sha; let b = j.content; if (!b && j.size) { const g = await this.api(j.git_url); if (!g.ok) throw g; b = (await g.json()).content; } if (b) loin = JSON.parse(this.txt(b)); }
+      else if (r.status === 404) { const d = await this.api(this.url().split('/contents/')[0]); if (!d.ok) throw d; } else throw r;
+      const recu = loin ? fusion(loin) : false;
+      const envoi = !loin || differe(loin);
+      if (envoi) {
+        LS.set('sale', false);
+        const w = await this.api(this.url(), { method: 'PUT', body: JSON.stringify({ message: 'Mise à jour de la pratique', content: this.b64(JSON.stringify({ v: 1, sessions: D.sessions, songs: D.songs, cfg: D.cfg })), sha }) });
+        if ((w.status === 409 || w.status === 422) && essai < 3) { LS.set('sale', true); await new Promise(s => setTimeout(s, 700)); return this.faire(essai + 1); }
+        if (!w.ok) { LS.set('sale', true); throw w; }
+      } else LS.set('sale', false);
+      this.etat = 'ok'; LS.set('sync.quand', Date.now()); if (recu) tout();
+    } catch (e) {
+      LS.set('sale', true);
+      this.etat = e?.status === 401 ? 'Clé refusée ou expirée' : e?.status === 403 ? 'La clé n’a pas le droit d’écrire, ou GitHub limite les demandes' : e?.status === 404 ? 'Dépôt introuvable avec cette clé' : 'GitHub ne répond pas, nouvel essai plus tard';
+    }
+  }
+};
+function fusion(L) { // la version la plus récente de chaque élément gagne
+  let n = false; if (!L || typeof L !== 'object') return n;
+  for (const t of ['sessions', 'songs']) for (const [id, o] of Object.entries(L[t] || {})) if (o && typeof o === 'object' && o.id === id && /^[\w-]+$/.test(id) && (!D[t][id] || (+o.u || 0) > (+D[t][id].u || 0))) { D[t][id] = o; n = true; }
+  for (const o of Object.values(D.sessions)) for (const k of ['min', 'tempo', 'lo', 'hi', 'feel', 'at', 'u']) if (k in o) o[k] = +o[k] || 0;
+  for (const o of Object.values(D.songs)) for (const k of ['best', 'but', 'depart', 'beats', 'cree', 'u']) if (k in o) o[k] = +o[k] || 0;
+  if (L.cfg && (+L.cfg.u || 0) > (C.u || 0)) { Object.assign(C, L.cfg, { outils: { ...C.outils, ...L.cfg.outils } }); C.but = clamp(+C.but || 20, 5, 240); C.repos = clamp(+C.repos || 0, 0, 4); n = true; }
+  if (n) sauver(false); return n;
+}
+const differe = L => ['sessions', 'songs'].some(t => Object.entries(D[t]).some(([id, o]) => (+o.u || 0) > (+L[t]?.[id]?.u || 0))) || (C.u || 0) > (+L.cfg?.u || 0);
+
+/* ---------- feuille du bas ---------- */
+let ferme = null;
+function feuille(html, fin) { $('corps').innerHTML = html; ferme = fin || null; $('voile').hidden = $('sheet').hidden = false; $('sheet').style.transform = ''; $('corps').scrollTop = 0; $('sheet').focus({ preventScroll: true }); }
+function fermer() { if ($('sheet').hidden) return; document.activeElement?.blur(); const f = ferme; ferme = null; const fin = () => { $('voile').hidden = $('sheet').hidden = true; $('sheet').style.transform = ''; f?.(); }; if (calme.matches) return fin(); const h = $('sheet').style.transform; $('sheet').animate([{ transform: h || 'none' }, { transform: 'translateY(100%)' }], { duration: 180, easing: 'ease-in' }).onfinish = fin; }
+$('voile').onclick = fermer;
+{ let y = null, t0 = 0; const p = $('poignee'), s = $('sheet');
+  p.onpointerdown = e => { y = e.clientY; t0 = e.timeStamp; p.setPointerCapture(e.pointerId); s.style.animation = 'none'; };
+  p.onpointermove = e => { if (y !== null) s.style.transform = `translateY(${Math.max(0, e.clientY - y)}px)`; };
+  p.onpointerup = p.onpointercancel = e => { if (y === null) return; const d = e.clientY - y; y = null; if (d > 110 || (d > 25 && d / (e.timeStamp - t0) > .5)) fermer(); else s.style.transform = ''; setTimeout(() => { s.style.animation = ''; if ($('sheet').hidden === false) s.style.animation = 'none'; }, 250); };
+  new MutationObserver(() => { if (s.hidden) s.style.animation = ''; }).observe(s, { attributes: true, attributeFilter: ['hidden'] }); }
+const vv = window.visualViewport;
+const clavier = () => { const k = vv ? Math.max(0, innerHeight - vv.height - vv.offsetTop) : 0; document.documentElement.style.setProperty('--kb', (k > 80 ? k : 0) + 'px'); };
+vv?.addEventListener('resize', clavier); vv?.addEventListener('scroll', clavier);
+document.addEventListener('focusout', () => setTimeout(() => { if (!/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) scrollTo(0, 0); }, 60));
+let tt; function toast(t, nom, f) { const b = $('toast'); b.firstElementChild.textContent = t; const x = b.lastElementChild; x.hidden = !nom; x.textContent = nom || ''; x.onclick = () => { b.hidden = true; f(); }; b.hidden = false; clearTimeout(tt); tt = setTimeout(() => { b.hidden = true; }, nom ? 9000 : 4000); }
+
+const pas = (k, v, u = '') => `<span class="pas"><button data-pm="${k}:-1" aria-label="Moins">−</button><b id="pv-${k.replace('.', '-')}">${v}${u}</b><button data-pm="${k}:1" aria-label="Plus">+</button></span>`;
+const inter = (k, v, nom, sous) => `<label><span class="grow">${nom}${sous ? `<small>${sous}</small>` : ''}</span><input type="checkbox" class="sw" data-sw="${k}" ${v ? 'checked' : ''}></label>`;
+const choix = (act, L, v) => `<div class="choix">${L.map(([k, n]) => `<button data-act="${act}:${k}" aria-pressed="${String(k) === String(v)}">${n}</button>`).join('')}</div>`;
+
+const Feuilles = {
+  sig() { feuille(`<h2>Temps par mesure</h2>${choix('sig', [2, 3, 4, 5, 6, 7, 8, 9, 12].map(n => [n, n]), M.beats)}<p class="dim">Touche les cases de l’écran principal pour rendre chaque temps accentué, normal ou muet.</p>${inter('m.decompte', M.decompte, 'Décompte', 'Une mesure avant de commencer').replace('<label>', '<label class="row carte" style="display:flex;margin:0">')}`); },
+  sub() { feuille(`<h2>Subdivision</h2>${choix('sub', Object.entries(SUBS).map(([k, v]) => [k, v[0]]), M.sub)}`); },
+  son() { feuille(`<h2>Son</h2>${choix('son', Object.entries(SONS), M.son)}<label class="f">Volume<input id="vol" type="range" min="5" max="100" value="${M.vol}"></label>`); $('vol').oninput = e => { M.vol = +e.target.value; if (bus) bus.gain.value = gain(); gardeM(); }; },
+  train() {
+    const r = M.ramp, m = M.muet;
+    feuille(`<h2>Entraînement</h2><div class="grp">${inter('m.ramp.on', r.on, 'Tempo progressif', 'Le tempo monte par paliers')}
+      ${r.on ? `<div><span class="grow">Tempo visé</span>${pas('ramp.but', r.but)}</div><div><span class="grow">Palier</span>${pas('ramp.pas', r.pas, ' BPM')}</div><div><span class="grow">Toutes les</span>${pas('ramp.mes', r.mes, ' mes.')}</div><div><span class="grow">Repartir au début une fois arrivé</span><input type="checkbox" class="sw" data-sw="m.ramp.fin" aria-label="Repartir au début" ${r.fin === 'boucle' ? 'checked' : ''}></div>` : ''}</div>
+      <div class="grp">${inter('m.muet.on', m.on, 'Temps muets', 'Le clic se tait, à toi de tenir')}${m.on ? `<div>${choix('muet', [['mesures', 'Mesures entières'], ['hasard', 'Au hasard']], m.mode)}</div>${m.mode === 'mesures' ? `<div><span class="grow">Avec le clic</span>${pas('muet.joue', m.joue, ' mes.')}</div><div><span class="grow">Sans le clic</span>${pas('muet.tait', m.tait, ' mes.')}</div>` : `<div><span class="grow">Temps coupés</span>${pas('muet.pct', m.pct, ' %')}</div>`}` : ''}</div>`);
+  },
+  saisie() { let v = ''; feuille(`<div id="saisi">${M.bpm}</div><div class="pave">${[1, 2, 3, 4, 5, 6, 7, 8, 9, '⌫', 0, 'OK'].map(k => `<button data-k="${k}" class="${k === 'OK' ? 'main' : ''}">${k}</button>`).join('')}</div>`);
+    $('corps').querySelector('.pave').onclick = e => { const k = e.target.dataset.k; if (!k) return; if (k === 'OK') { if (+v) tempo(+v); return fermer(); } v = k === '⌫' ? v.slice(0, -1) : (v + k).slice(0, 3); if (+v > MAX) v = String(MAX); $('saisi').textContent = v || M.bpm; }; },
+  choisir() { const L = triChansons(); feuille(`<h2>Sur quoi tu travailles ?</h2><div>${L.map(c => `<button class="carte" style="background:var(--card)" data-act="charger:${c.id}"><b>${esc(c.name)}</b>${c.id === M.song ? ' · en cours' : ''}<br><small>${c.best ? c.best + ' BPM' : 'Pas encore de tempo'}${c.but ? ` sur ${c.but}` : ''}</small></button>`).join('')}</div><button class="wide main" data-act="nouveau">Ajouter un morceau ou un exercice</button>${M.song ? '<button class="txt" data-act="charger:">Jouer librement</button>' : ''}`); },
+  editer(c) {
+    const n = !c; c = c || { name: '', but: '', best: '', note: '' };
+    feuille(`<h2>${n ? 'Nouveau morceau ou exercice' : 'Modifier'}</h2><label class="f">Nom<input id="e-nom" maxlength="80" autocomplete="off" enterkeyhint="done" value="${esc(c.name)}"></label><div class="duo"><label class="f">Tempo actuel<input id="e-best" inputmode="numeric" maxlength="3" placeholder="${M.bpm}" value="${esc(c.best)}"></label><label class="f">Tempo visé<input id="e-but" inputmode="numeric" maxlength="3" placeholder="120" value="${esc(c.but)}"></label></div><label class="f">Note<textarea id="e-note" rows="2" maxlength="500" placeholder="Doigté, passage difficile…">${esc(c.note)}</textarea></label><p id="e-err" role="alert" hidden></p><button class="wide main" id="e-ok">${n ? 'Ajouter' : 'Enregistrer'}</button>`);
+    $('e-ok').onclick = () => { const name = $('e-nom').value.trim(), lu = id => { const v = $(id).value.trim(); return v ? +v : 0; }, best = lu('e-best'), but = lu('e-but'), bad = x => x && !(x >= MIN && x <= MAX);
+      const m = !name ? 'Donne-lui un nom.' : bad(best) || bad(but) || Number.isNaN(best + but) ? `Un tempo va de ${MIN} à ${MAX}.` : ''; if (m) { $('e-err').textContent = m; $('e-err').hidden = false; return; }
+      const o = { beats: M.beats, acc: [...M.acc], sub: M.sub, cree: Date.now(), ...c, id: c.id || uid('m'), name, but, best, depart: c.depart || best, note: $('e-note').value.trim() }; mettre('songs', o); tout(); if (n) { charger(o.id, false); fermer(); onglet === 'jouer' || toast(`${name} est prêt dans l’onglet Jouer.`); } else Feuilles.chanson(o.id); };
+  },
+  chanson(id) {
+    const c = D.songs[id], s = stats().parChanson[id]; if (!c || c.del) return fermer(); const pc = c.but && c.best ? Math.min(100, c.best / c.but * 100) : 0;
+    feuille(`<h2 style="overflow-wrap:anywhere">${esc(c.name)}</h2>${c.but ? `<div><b>${c.best || 0} BPM</b> sur ${c.but}${c.best >= c.but ? ', tempo visé atteint' : ''}<div class="barre"><i style="width:${pc}%"></i></div></div>` : ''}${courbe(s?.pts, c.but)}<div class="deux"><div><b>${duree(s?.min || 0)}</b>de travail</div><div><b>${s ? fmt(s.last, { day: 'numeric', month: 'short' }) : 'Jamais'}</b>dernière séance</div></div>${c.note ? `<p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(c.note)}</p>` : ''}<button class="wide main" data-act="travailler:${id}">Travailler</button><div class="duo"><button data-act="modifier:${id}">Modifier</button><button data-act="effacer:${id}">Supprimer</button></div>`);
+  },
+  seance(mode, x) { // fin, ajout, modif
+    const c = x || (mode === 'fin' ? { id: S.id, at: S.at, day: jTxt(jourDe(new Date(S.at))), min: Math.max(1, Math.round(ecoule() / 60000)), song: M.song, lo: S.lo, hi: S.hi, tempo: S.hi || 0 } : { id: uid('s'), at: Date.now(), day: jTxt(auj()), min: C.but, song: null, main: true });
+    let feel = c.feel || 0; const L = triChansons();
+    feuille(`<h2>${{ fin: 'Bien joué', ajout: 'Ajouter une séance', modif: 'Modifier la séance' }[mode]}</h2><div class="duo"><label class="f">Durée en minutes<input id="f-min" inputmode="numeric" maxlength="4" value="${c.min}"></label><label class="f">Jour<input id="f-day" type="date" max="${jTxt(auj())}" value="${esc(c.day)}"></label></div>
+      <label class="f">Morceau ou exercice<select id="f-song"><option value="">Séance libre</option>${L.map(m => `<option value="${m.id}" ${m.id === c.song ? 'selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+      <label class="f" id="f-tl">Tempo tenu proprement<input id="f-tempo" inputmode="numeric" maxlength="3" value="${c.tempo || ''}" placeholder="Facultatif"></label>
+      <div class="f"><p style="font-size:15px;font-weight:600;margin-bottom:5px">C’était comment ?</p><div class="choix" id="f-feel">${['Difficile', 'Correct', 'Facile'].map((n, i) => `<button data-f="${i + 1}" aria-pressed="${feel === i + 1}">${n}</button>`).join('')}</div></div>
+      <label class="f">Note<textarea id="f-note" rows="2" maxlength="500" placeholder="À retravailler la prochaine fois…">${esc(c.note)}</textarea></label><p id="f-err" role="alert" hidden></p><button class="wide main" id="f-ok">Enregistrer</button>${mode === 'ajout' ? '' : `<button class="txt" id="f-del">${mode === 'fin' ? 'Ne pas garder cette séance' : 'Supprimer'}</button>`}`);
+    const maj = () => { $('f-tl').hidden = !$('f-song').value; }; $('f-song').onchange = maj; maj();
+    $('f-feel').onclick = e => { const v = +e.target.dataset.f; if (!v) return; feel = feel === v ? 0 : v; [...$('f-feel').children].forEach((b, i) => b.setAttribute('aria-pressed', feel === i + 1)); };
+    $('f-ok').onclick = () => {
+      const min = Math.round(+$('f-min').value.replace(',', '.')), day = $('f-day').value, song = $('f-song').value || null, tp = song ? +$('f-tempo').value || 0 : 0;
+      const m = !(min >= 1 && min <= 1440) ? 'La durée va de 1 à 1440 minutes.' : !/^\d{4}-\d\d-\d\d$/.test(day) || jNum(day) > auj() ? 'Choisis un jour passé ou aujourd’hui.' : tp && !(tp >= MIN && tp <= MAX) ? `Un tempo va de ${MIN} à ${MAX}.` : ''; if (m) { $('f-err').textContent = m; $('f-err').hidden = false; return; }
+      const av = stats(), n0 = av.niv, b0 = new Set(badges().filter(b => b.ok).map(b => b.id)), jour0 = av.jour;
+      mettre('sessions', { id: c.id, at: c.at, day, min, song, what: song ? D.songs[song].name : c.what || '', tempo: tp, lo: c.lo || 0, hi: c.hi || 0, feel, note: $('f-note').value.trim(), ...(c.main ? { main: true } : {}) });
+      const so = D.songs[song]; if (so && tp > (so.best || 0)) mettre('songs', { ...so, best: tp, depart: so.depart || tp });
+      if (mode === 'fin') { S = null; info = ''; gardeS(); eveil(); } tout();
+      if (mode === 'modif') return fermer(); Feuilles.fete(min, n0, b0, jour0, so);
+    };
+    if ($('f-del')) $('f-del').onclick = () => { if (mode === 'fin') { const s = S; S = null; gardeS(); eveil(); tout(); fermer(); toast('Séance effacée', 'Annuler', () => { if (!S) { S = s; gardeS(); dessineS(); } }); } else { const o = D.sessions[c.id]; enlever('sessions', c.id); tout(); fermer(); toast('Séance supprimée', 'Annuler', () => { mettre('sessions', { ...o }); tout(); }); } };
+  },
+  fete(min, n0, b0, jour0, so) {
+    const s = stats(), neufs = badges().filter(b => b.ok && !b0.has(b.id)), a = seuil(s.niv), z = seuil(s.niv + 1), but = jour0 < C.but && s.jour >= C.but;
+    const t = s.niv > n0 ? `Niveau ${s.niv} atteint` : but ? 'Objectif du jour atteint' : s.serie > 1 ? `${s.serie} jours de suite` : 'Séance enregistrée';
+    feuille(`<div class="fete"><h2>${t}</h2><p><strong>+${min}</strong><br>${min > 1 ? 'minutes' : 'minute'}${so ? ' sur ' + esc(so.name) : ''}</p>${so && so.but && so.best >= so.but ? `<p>Tempo visé atteint : ${so.but} BPM.</p>` : ''}<div style="width:100%"><b>Niveau ${s.niv}</b> · ${rang(s.niv)}<div class="barre"><i style="width:${(s.total - a) / (z - a) * 100}%"></i></div><span class="dim">Encore ${duree(z - s.total)} avant le niveau ${s.niv + 1}</span></div>${neufs.length ? `<div class="badges" style="width:100%;grid-template-columns:repeat(${Math.min(3, neufs.length)},1fr)">${neufs.map(medaille).join('')}</div>` : ''}</div><button class="wide main" data-act="fermer">Continuer</button>`);
+    if (C.feter && (neufs.length || but || s.niv > n0)) confettis();
+  },
+  jour(j) { const L = stats().L.filter(s => jNum(s.day) === j); feuille(`<h2 style="text-transform:capitalize">${fmt(j, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><div>${L.map(ligne).join('') || '<p>Pas de séance ce jour-là.</p>'}</div>`); },
+  sync() {
+    const c = Sync.conf(), moi = location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] : '';
+    feuille(c ? `<h2>Sauvegarde en ligne</h2><p>Dépôt privé : <b>${esc(c.depot)}</b></p><button class="wide main" data-act="syncmaint">Synchroniser maintenant</button><button class="txt" data-act="syncfin">Déconnecter cet appareil</button>` :
+      `<h2>Sauvegarde en ligne</h2><p>Ton historique est copié dans un dépôt GitHub privé, et suit sur tes autres appareils.</p><ol><li><a href="https://github.com/settings/personal-access-tokens/new" target="_blank" rel="noopener">Crée une clé GitHub</a>, avec une expiration d’un an.</li><li>« Repository access » : <b>Only select repositories</b>, puis uniquement le dépôt de données ci-dessous.</li><li>« Permissions » : ajoute <b>Contents</b> en <b>Read and write</b>.</li><li>Copie la clé et colle-la ici.</li></ol><label class="f">Dépôt privé<input id="y-dep" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(moi ? moi + '/tempo-donnees' : '')}" placeholder="compte/tempo-donnees"></label><label class="f">Clé<input id="y-cle" type="password" autocomplete="off" placeholder="github_pat_…"></label><p id="y-err" role="alert" hidden></p><button class="wide main" id="y-ok">Connecter</button><p class="dim">La clé reste sur cet appareil. Elle n’est jamais mise dans les sauvegardes.</p>`);
+    if ($('y-ok')) $('y-ok').onclick = async e => { const depot = $('y-dep').value.trim(), cle = $('y-cle').value.trim(), er = t => { $('y-err').textContent = t; $('y-err').hidden = false; }; if (!/^[\w.-]+\/[\w.-]+$/.test(depot) || !cle) return er('Indique le dépôt (compte/nom) et la clé.');
+      const b = e.currentTarget; b.disabled = true; b.textContent = 'Connexion…'; LS.set('sync', { depot, cle });
+      try { const r = await Sync.api(`https://api.github.com/repos/${depot}`); if (r.ok && (await r.json()).private === false) { LS.del('sync'); b.disabled = false; b.textContent = 'Connecter'; return er('Ce dépôt est public. Choisis un dépôt privé pour tes données.'); } } catch {}
+      await Sync.lancer(); if (Sync.etat === 'ok') { fermer(); toast('Sauvegarde en ligne activée.'); Vues.reglages(); } else { LS.del('sync'); b.disabled = false; b.textContent = 'Connecter'; er(Sync.etat); } };
+  },
+  accueil() {
+    const ios = /iPhone|iPad/.test(navigator.userAgent) && !installee();
+    feuille(`<h2>Bienvenue dans Tempo</h2>${ios ? '<p><b>Installe-la d’abord :</b> touche Partager, puis « Sur l’écran d’accueil ». L’app installée a son propre historique, séparé de Safari.</p>' : ''}<p>Combien de temps veux-tu jouer par jour ?</p>${choix('but', [10, 15, 20, 30, 45, 60].map(m => [m, m + ' min']), C.but)}<p>Ton ambiance</p>${themes()}<button class="wide main" data-act="fermer">C’est parti</button>`, () => LS.set('vu', true));
+    $('corps').querySelector('.themes').style.margin = 0;
+  }
+};
+const installee = () => navigator.standalone === true || matchMedia('(display-mode:standalone)').matches;
+const triChansons = () => { const s = stats().parChanson; return chansons().sort((a, b) => (s[b.id]?.last || 0) - (s[a.id]?.last || 0) || (b.cree || 0) - (a.cree || 0)); };
+function charger(id, aller = true) { const c = D.songs[id]; if (on) arreter(); if (!c || c.del) M.song = null; else { M.song = id; if (c.acc?.length === c.beats) { M.beats = c.beats; M.acc = [...c.acc]; } if (SUBS[c.sub]) M.sub = c.sub; if (c.best) poserTempo(c.best); if (c.but) M.ramp.but = c.but; } gardeM(); dessineBeats(); Vis.creer(); dessineJeu(); if (aller) aller_('jouer'); }
+function courbe(p, but) { if (!p || p.length < 2) return ''; p = p.slice(-30); const v = p.map(x => x[1]).concat(but || []), a = Math.min(...v) - 4, z = Math.max(...v) + 4, X = i => 8 + i / (p.length - 1) * 304, Y = b => 92 - (b - a) / (z - a) * 80; return `<div><p class="dim">Tempo tenu, séance après séance</p><svg viewBox="0 0 320 100" style="width:100%;display:block" role="img" aria-label="De ${p[0][1]} à ${p.at(-1)[1]} BPM">${but ? `<path d="M0 ${Y(but)}H320" stroke="var(--ink)" stroke-dasharray="4 5" opacity=".5"/>` : ''}<path d="M${p.map((x, i) => X(i) + ' ' + Y(x[1])).join('L')}" fill="none" stroke="var(--hot)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(p.length - 1)}" cy="${Y(p.at(-1)[1])}" r="6" fill="var(--hot)"/></svg><div class="row dim"><span class="grow">${p[0][1]} BPM</span><span>${p.at(-1)[1]} BPM</span></div></div>`; }
+const medaille = b => `<div class="${b.ok ? '' : 'non'}"><svg viewBox="0 0 80 80" aria-hidden="true"><path d="M40 4l31 18v36L40 76 9 58V22z" fill="${b.ok ? 'var(--main)' : 'none'}" stroke="var(--ink)" stroke-width="${b.ok ? 0 : 2.5}" stroke-dasharray="${b.ok ? 0 : '5 5'}"/>${b.ok ? '<path d="M40 11l25 14.500v29L40 69 15 54.500v-29z" fill="none" stroke="var(--on)" stroke-width="2" opacity=".55"/>' : ''}<text x="40" y="47" text-anchor="middle" font-size="19" font-weight="800" fill="${b.ok ? 'var(--on)' : 'var(--ink)'}">${b.sigle}</text></svg><b>${b.nom}</b><small>${b.ok ? b.quoi : b.max > 1 ? (b.max >= 60 && b.id[0] === 'h' ? `${duree(b.v)} sur ${duree(b.max)}` : `${b.v} sur ${b.max}`) + ' · ' + b.quoi : b.quoi}</small></div>`;
+const ligne = s => `<button class="carte" data-act="seance:${esc(s.id)}"><span class="row"><b class="grow">${esc(nomDe(s))}</b><b>${duree(+s.min)}</b></span><small>${fmt(jNum(s.day), { weekday: 'short', day: 'numeric', month: 'short' })}${s.tempo ? ` · ${+s.tempo} BPM` : s.hi ? ` · ${s.lo && s.lo !== s.hi ? +s.lo + ' à ' : ''}${+s.hi} BPM` : ''}${s.feel ? ' · ' + (['Difficile', 'Correct', 'Facile'][s.feel - 1] || '') : ''}${s.note ? '<br>' + esc(s.note) : ''}</small></button>`;
+const themes = () => `<div class="themes">${Object.entries(TH).map(([k, t]) => `<button data-act="theme:${k}" aria-pressed="${k === C.theme}" style="background:${t[1]};color:${t[2]}"><i style="background:${t[4] === t[2] ? t[6] : t[4]}"></i>${t[0]}</button>`).join('')}</div>`;
+function confettis() { if (calme.matches) return; const c = ['var(--main)', 'var(--hot)', 'var(--card)', 'var(--ink)']; for (let i = 0; i < 36; i++) { const e = document.createElement('i'); e.className = 'conf'; e.style.cssText = `left:${Math.random() * 100}%;background:${c[i % 4]};--x:${Math.random() * 120 - 60}px;animation-delay:${Math.random() * .5}s`; document.body.append(e); setTimeout(() => e.remove(), 3100); } }
+
+/* ---------- vues ---------- */
+let onglet = 'jouer', sousVue = 'apercu', mois = null, nb = 20;
+const Vues = {
+  jouer() { dessineJeu(); dessineS(); },
+  morceaux() {
+    const L = triChansons(), s = stats().parChanson;
+    $('v-morceaux').innerHTML = `<div class="row" style="padding:8px 0 14px"><h1 class="grow">Morceaux</h1><button class="ic main" data-act="nouveau" aria-label="Ajouter">${ico('plus')}</button></div>` + (L.length ? L.map(c => `<button class="carte" data-act="chanson:${c.id}"><span class="row"><b class="grow">${esc(c.name)}</b><b>${c.best ? c.best + (c.but ? ' / ' + c.but : ' BPM') : c.but ? 'Visé ' + c.but : ''}</b></span>${c.but ? `<div class="barre"><i style="width:${Math.min(100, (c.best || 0) / c.but * 100)}%"></i></div>` : ''}<small>${s[c.id] ? duree(s[c.id].min) + ' · ' + (stats().t - s[c.id].last ? 'il y a ' + (stats().t - s[c.id].last) + ' j' : 'joué aujourd’hui') : 'Pas encore travaillé'}</small></button>`).join('') : `<div class="vide"><svg viewBox="0 0 24 24" fill="none" stroke="var(--ink)" stroke-width="1.200" stroke-linejoin="round" aria-hidden="true">${P.morceaux}</svg><h2>Ton répertoire commence ici</h2><p>Ajoute un morceau ou un exercice avec le tempo visé. Tu verras ta progression à chaque séance.</p><button class="wide main" data-act="nouveau">Ajouter le premier</button></div>`);
+  },
+  suivi() {
+    const s = stats(), t = s.t, H = $('v-suivi'), haut = H.scrollTop; let h = `<h1>Progrès</h1><div class="seg">${[['apercu', 'Aperçu'], ['seances', 'Séances'], ['badges', 'Badges']].map(([k, n]) => `<button data-act="sous:${k}" aria-pressed="${k === sousVue}">${n}</button>`).join('')}</div>`;
+    if (sousVue === 'apercu') {
+      const W = [...Array(7)].map((_, i) => [lundi(t) + i, s.J[lundi(t) + i] || 0]), mx = Math.max(C.but, ...W.map(w => w[1])), d = new Date(t * 864e5);
+      mois ||= [d.getUTCFullYear(), d.getUTCMonth()]; const [y, m] = mois, j1 = Date.UTC(y, m, 1) / 864e5, nj = Date.UTC(y, m + 1, 1) / 864e5 - j1, dec = j1 - lundi(j1), ici = y === d.getUTCFullYear() && m === d.getUTCMonth();
+      const top = Object.entries(s.parChanson).sort((a, b) => b[1].min - a[1].min).slice(0, 5), a = seuil(s.niv), z = seuil(s.niv + 1);
+      h += `<div class="hero"><div><strong>${s.jour}</strong>min sur ${C.but} aujourd’hui</div><div><strong>${s.serie}</strong>${s.serie > 1 ? 'jours de suite' : 'jour de suite'}</div></div><div class="barre"><i style="width:${Math.min(100, s.jour / C.but * 100)}%"></i></div>
+      <div class="bloc carte" style="margin-bottom:0"><b>Niveau ${s.niv}</b> · ${rang(s.niv)}<div class="barre"><i style="width:${(s.total - a) / (z - a) * 100}%"></i></div><small>Encore ${duree(z - s.total)} avant le niveau ${s.niv + 1}</small></div>
+      <div class="bloc"><h2>Cette semaine</h2><div id="sem">${W.map(([j, v]) => `<div class="${v >= C.but ? 'ok' : ''}"><u><i style="height:${v / mx * 100}%"></i></u><b>${j > t ? '' : v}</b>${j === t ? '<b>' : ''}${fmt(j, { weekday: 'short' }).replace('.', '')}${j === t ? '</b>' : ''}</div>`).join('')}</div><div class="trois"><div><b>${duree(s.sem)}</b>cette semaine</div><div><b>${duree(s.total)}</b>au total</div><div><b>${s.nJours}</b>${s.nJours > 1 ? 'jours joués' : 'jour joué'}</div></div></div>
+      <div class="bloc"><div class="row" style="margin-bottom:8px"><button class="ic" data-act="mois:-1" aria-label="Mois précédent">${ico('ar')}</button><h2 class="grow" style="text-align:center;text-transform:capitalize">${fmt(j1, { month: 'long', year: 'numeric' })}</h2><button class="ic" data-act="mois:1" aria-label="Mois suivant" ${ici ? 'disabled' : ''}>${ico('av')}</button></div><div id="cal">${[...'LMMJVSD'].map(c => `<small>${c}</small>`).join('')}${'<span></span>'.repeat(dec)}${[...Array(nj)].map((_, i) => { const j = j1 + i, v = s.J[j] || 0; return `<button data-act="jour:${j}" class="${v >= C.but ? 'p2' : v ? 'p1' : ''} ${j === t ? 'now' : ''}" aria-label="${i + 1}, ${v} minutes" ${j > t ? 'disabled' : ''}>${i + 1}</button>`; }).join('')}</div></div>
+      ${top.length ? `<div class="bloc"><h2>Où passe ton temps</h2>${top.map(([id, c]) => `<div style="margin-bottom:10px"><span class="row"><b class="grow" style="overflow-wrap:anywhere">${esc(D.songs[id].name)}</b>${duree(c.min)}</span><div class="barre"><i style="width:${c.min / top[0][1].min * 100}%"></i></div></div>`).join('')}</div>` : ''}
+      <div class="bloc"><h2>Records</h2><div class="deux"><div><b>${s.record} j</b>meilleure série</div><div><b>${duree(s.maxS)}</b>plus longue séance</div><div><b>${duree(s.maxJ)}</b>meilleure journée</div><div><b>${duree(s.maxSem)}</b>meilleure semaine</div></div></div>`;
+    } else if (sousVue === 'seances') h += `<button class="wide" style="margin-bottom:14px" data-act="ajout">Ajouter une séance à la main</button>${s.L.slice(0, nb).map(ligne).join('') || '<div class="vide"><h2>Aucune séance</h2><p>Lance le métronome et joue. Ta séance se retrouvera ici.</p><button class="wide main" data-act="tab:jouer">Aller jouer</button></div>'}${s.L.length > nb ? '<button class="wide" data-act="plus">Afficher plus</button>' : ''}`;
+    else { const B = badges(); h += `<p style="margin-bottom:16px"><b>${B.filter(b => b.ok).length} sur ${B.length}</b> obtenus</p><div class="badges">${[...B].sort((a, b) => b.ok - a.ok).map(medaille).join('')}</div>`; }
+    H.innerHTML = h; H.scrollTop = haut;
+  },
+  reglages() {
+    const H = $('v-reglages'), haut = H.scrollTop, q = LS.get('sync.quand', 0), c = Sync.conf();
+    const lig = (n, a, sous) => `<button data-act="${a}"><span class="grow">${n}${sous ? `<small>${sous}</small>` : ''}</span>${ico('av')}</button>`;
+    H.innerHTML = `<h1>Réglages</h1><p class="titre">Objectif</p><div class="grp"><div><span class="grow">Par jour</span>${pas('c.but', C.but, ' min')}</div><div><span class="grow">Repos permis<small>Jours par semaine sans casser la série</small></span>${pas('c.repos', C.repos, ' j')}</div></div>
+    <p class="titre">Ambiance</p>${themes()}<div class="grp" style="margin-top:-10px">${inter('c.nuit', C.nuit, 'Thème Nuit automatique', 'Quand l’iPhone passe en mode sombre')}<div><span class="grow">${choix('visuel', [['balancier', 'Balancier'], ['cercle', 'Cercle'], ['minimal', 'Minimal']], C.visuel)}</span></div>${inter('c.flash', C.flash, 'Flash sur chaque temps')}${inter('c.feter', C.feter, 'Confettis')}</div>
+    <p class="titre">Boutons de l’écran Jouer</p><div class="grp">${inter('o.sig', C.outils.sig, 'Mesure')}${inter('o.sub', C.outils.sub, 'Subdivision')}${inter('o.son', C.outils.son, 'Son')}${inter('o.train', C.outils.train, 'Entraînement')}</div>
+    <p class="titre">Séances</p><div class="grp">${inter('c.auto', C.auto, 'Démarrer avec le métronome')}${inter('c.lier', C.lier, 'Mettre en pause avec le métronome')}${inter('c.eveil', C.eveil, 'Garder l’écran allumé')}</div>
+    <p class="titre">Données</p><div class="grp">${lig('Sauvegarde en ligne', 'sync', c ? (Sync.etat && Sync.etat !== 'ok' ? esc(Sync.etat) : q ? 'À jour, ' + new Date(q).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Connectée') : 'Pas encore activée')}${lig('Enregistrer une copie', 'export')}${lig('Restaurer une copie', 'import')}</div>
+    ${installee() ? '' : '<p class="titre">Installation</p><p class="carte">Sur iPhone, ouvre cette page dans Safari, touche Partager, puis « Sur l’écran d’accueil ».</p>'}<p class="dim" style="text-align:center">Tempo 1.0</p><input type="file" id="fichier" accept="application/json,.json" hidden>`;
+    H.scrollTop = haut;
+    $('fichier').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const j = JSON.parse(await f.text()); if (!j.sessions || !j.songs) throw 0; const n = Object.keys(D.sessions).length; fusion(j); LS.set('sale', true); Sync.bientot(); tout(); toast(`Copie restaurée : ${Math.max(0, Object.keys(D.sessions).length - n)} séance(s) ajoutée(s).`); } catch { toast('Ce fichier n’est pas une copie de Tempo.'); } };
+  }
+};
+const tout = () => { cache = null; theme(); Vues.jouer(); if (onglet !== 'jouer') Vues[onglet](); };
+function aller_(k) { const change = k !== onglet; onglet = k; for (const v of Object.keys(Vues)) $('v-' + v).hidden = v !== k; dessineNav(); Vues[k](); if (!change || k !== 'jouer') $('v-' + k).scrollTop = 0; $('v-' + k).animate?.([{ opacity: .35 }, { opacity: 1 }], { duration: 130 }); }
+const dessineNav = () => { $('nav').innerHTML = [['jouer', 'Jouer'], ['morceaux', 'Morceaux'], ['suivi', 'Progrès'], ['reglages', 'Réglages']].map(([k, n]) => `<button data-act="tab:${k}" ${k === onglet ? 'aria-current="page"' : ''}>${ico(k)}${n}</button>`).join(''); };
+
+/* ---------- actions ---------- */
+const essai = async () => { await reveiller(); if (on) return; const g = ctx.createGain(); g.gain.value = gain(); g.connect(ctx.destination); const t = ctx.currentTime + .03; [2, 1, 1].forEach((n, i) => son(t + i * .28, n, M.son, g)); };
+const A = {
+  tab: aller_, fermer, choisir: Feuilles.choisir, saisie: Feuilles.saisie, sync: Feuilles.sync, outil: k => Feuilles[k](), nouveau: () => Feuilles.editer(), modifier: id => Feuilles.editer(D.songs[id]), chanson: Feuilles.chanson,
+  charger: id => { charger(id, false); fermer(); }, travailler: id => { fermer(); charger(id); },
+  effacer: id => { const o = D.songs[id]; enlever('songs', id); if (M.song === id) charger(null, false); tout(); fermer(); toast(`${o.name} supprimé`, 'Annuler', () => { mettre('songs', { ...o }); tout(); }); },
+  sig: n => { M.beats = +n; M.acc = Array.from({ length: M.beats }, (_, i) => M.acc[i] ?? 1); if (beat >= M.beats) beat = 0; gardeM(); gardeRythme(); dessineBeats(); Vis.creer(); dessineJeu(); Feuilles.sig(); },
+  sub: k => { M.sub = k; gardeM(); gardeRythme(); dessineJeu(); Feuilles.sub(); }, son: k => { M.son = k; gardeM(); dessineJeu(); Feuilles.son(); essai(); }, muet: k => { M.muet.mode = k; gardeM(); Feuilles.train(); },
+  theme: k => { regler('theme', k); theme(); for (const b of document.querySelectorAll('.themes button')) b.setAttribute('aria-pressed', b.dataset.act === 'theme:' + k); }, visuel: k => { regler('visuel', k); Vis.creer(); Vues.reglages(); },
+  but: m => { regler('but', +m); Feuilles.accueil(); dessineS(); }, sous: k => { sousVue = k; Vues.suivi(); $('v-suivi').scrollTop = 0; }, mois: d => { const x = new Date(Date.UTC(mois[0], mois[1] + +d, 1)); mois = [x.getUTCFullYear(), x.getUTCMonth()]; Vues.suivi(); },
+  jour: j => Feuilles.jour(+j), seance: id => Feuilles.seance('modif', D.sessions[id]), ajout: () => Feuilles.seance('ajout'), plus: () => { nb += 40; Vues.suivi(); },
+  syncmaint: async () => { fermer(); toast('Synchronisation…'); await Sync.lancer(); toast(Sync.etat === 'ok' ? 'Tout est à jour.' : Sync.etat); }, syncfin: () => { LS.del('sync'); LS.del('sync.quand'); Sync.etat = ''; fermer(); Vues.reglages(); toast('Appareil déconnecté. Tes séances restent ici.'); },
+  import: () => $('fichier').click(),
+  export: async () => { const nom = `tempo-${jTxt(auj())}.json`, f = new File([JSON.stringify({ v: 1, sessions: D.sessions, songs: D.songs, cfg: D.cfg })], nom, { type: 'application/json' }); if (/iPhone|iPad/.test(navigator.userAgent) && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch {} return; } const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+};
+// Un morceau retient sa mesure, ses accents et sa subdivision.
+let tr; function gardeRythme() { const id = M.song; clearTimeout(tr); tr = setTimeout(() => { const c = D.songs[id]; if (c && !c.del && id === M.song) mettre('songs', { ...c, beats: M.beats, acc: [...M.acc], sub: M.sub }); }, 800); }
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const i = b.dataset.act.indexOf(':'), k = i < 0 ? b.dataset.act : b.dataset.act.slice(0, i); A[k]?.(i < 0 ? undefined : b.dataset.act.slice(i + 1)); });
+document.addEventListener('change', e => { const k = e.target.dataset?.sw; if (!k) return; const v = e.target.checked, [z, ...r] = k.split('.');
+  if (z === 'c') { regler(r[0], v); theme(); eveil(); } else if (z === 'o') { regler('outils', { ...C.outils, [r[0]]: v }); dessineJeu(); }
+  else if (r[0] === 'decompte') { M.decompte = v; gardeM(); } else { if (r[1] === 'fin') M.ramp.fin = v ? 'boucle' : 'rester'; else { M[r[0]].on = v; if (r[0] === 'ramp' && v && M.ramp.but <= M.bpm) M.ramp.but = Math.min(MAX, M.bpm + 20); if (r[0] === 'ramp') bpmJeu = depart = M.bpm; } gardeM(); dessineJeu(); if (r[1] === 'on') setTimeout(Feuilles.train, 160); } });
+const PM = { 'c.but': [5, 5, 240, ' min'], 'c.repos': [1, 0, 4, ' j'], 'ramp.but': [5, MIN, MAX, ''], 'ramp.pas': [1, 1, 20, ' BPM'], 'ramp.mes': [1, 1, 32, ' mes.'], 'muet.joue': [1, 1, 16, ' mes.'], 'muet.tait': [1, 1, 16, ' mes.'], 'muet.pct': [5, 5, 90, ' %'] };
+function pm(s) { const i = s.lastIndexOf(':'), k = s.slice(0, i), d = +s.slice(i + 1), [p, a, z, u] = PM[k], [o, c] = k.split('.'), obj = o === 'c' ? C : M[o], v = clamp(obj[c] + d * p, a, z); if (v === obj[c]) return false; if (o === 'c') regler(c, v); else { obj[c] = v; gardeM(); } $('pv-' + k.replace('.', '-')).textContent = v + u; o === 'c' ? dessineS() : dessineJeu(); }
+// Appui long : répète sur − et +
+{ let t; const stop = () => clearTimeout(t);
+  document.addEventListener('pointerdown', e => { const b = e.target.closest?.('[data-pas],[data-pm]'); if (!b) return; stop(); const f = () => b.dataset.pas ? tempo(M.bpm + +b.dataset.pas) : pm(b.dataset.pm); f(); let w = 420; const r = () => { f(); w = Math.max(45, w === 420 ? 110 : w * .93); t = setTimeout(r, w); }; t = setTimeout(r, w); });
+  for (const v of ['pointerup', 'pointercancel', 'blur']) addEventListener(v, stop, true);
+  document.addEventListener('click', e => { if (e.detail) return; const b = e.target.closest?.('[data-pas],[data-pm]'); if (b) b.dataset.pas ? tempo(M.bpm + +b.dataset.pas) : pm(b.dataset.pm); }); }
+$('beats').addEventListener('click', e => { const i = e.target.dataset.beat; if (i === undefined) return; M.acc[i] = (M.acc[i] + 2) % 3; gardeM(); gardeRythme(); dessineBeats(); if (C.visuel === 'cercle') Vis.creer(); });
+$('play').onclick = () => on ? arreter() : lancer();
+let taps = []; const tape = () => { const n = performance.now(); if (taps.length && n - taps.at(-1) > 2200) taps = []; taps = [...taps, n].slice(-6); if (taps.length > 1) tempo(60000 * (taps.length - 1) / (taps.at(-1) - taps[0])); };
+$('tap').addEventListener('pointerdown', tape); $('tap').addEventListener('click', e => { if (!e.detail) tape(); });
+$('s-main').onclick = () => { if (S?.since) { if (on) arreter(); seancePause(); } else seanceGo(); };
+$('s-end').onclick = () => { if (on) arreter(); seancePause(); Feuilles.seance('fin'); };
+{ let y = null, v0; const z = $('visuel'); // glisser sur le visuel règle le tempo
+  z.onpointerdown = e => { y = e.clientY; v0 = Math.log(M.bpm); z.setPointerCapture(e.pointerId); }; z.onpointerup = z.onpointercancel = () => { y = null; };
+  z.onpointermove = e => { if (y === null) return; const h = z.clientHeight * 180 / 336; const d = (e.clientY - y) / h * Math.log(MAX / MIN); if (Math.abs(e.clientY - y) > 3) { const n = Math.round(Math.exp(v0 + d)); if (n !== M.bpm) tempo(n); } }; }
+document.addEventListener('keydown', e => { if (e.key === 'Escape') return fermer(); if (!$('sheet').hidden || /INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName) || onglet !== 'jouer') return; if (e.code === 'Space') { e.preventDefault(); $('play').click(); } if (e.key === 'ArrowUp') tempo(M.bpm + 1); if (e.key === 'ArrowDown') tempo(M.bpm - 1); });
+for (const t of ['gesturestart', 'contextmenu']) document.addEventListener(t, e => { if (!/INPUT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); });
+// Aucun défilement élastique hors des zones prévues
+document.addEventListener('touchmove', e => { if (e.touches.length > 1 || !e.target.closest('.scroll,#corps,input[type=range]')) e.preventDefault(); }, { passive: false });
+
+/* ---------- cycle de vie ---------- */
+document.addEventListener('visibilitychange', async () => {
+  if (document.hidden) { if (S) S.parti = Date.now(); gardeS(); if (LS.get('sale', false)) Sync.bientot(0); return; }
+  const loin = S?.since && S.parti ? Date.now() - S.parti : 0;
+  if (loin > 15 * 60000 && !on) { const p = loin; toast(`${duree(p / 60000)} hors de l’app comptées.`, 'Ne pas compter', () => { if (S) { S.acc -= p; gardeS(); dessineS(); } }); }
+  if (S) delete S.parti; cache = null; dessineS(); verrou = null; eveil(); if (onglet !== 'jouer') Vues[onglet]();
+  if (on) { await reveiller(); if (on && (!bus || bus.context !== ctx)) amorcer(); }
+  Sync.bientot(300);
+});
+addEventListener('pagehide', gardeS); addEventListener('online', () => Sync.bientot(500));
+theme(); dessineNav(); $('bpm').textContent = M.bpm; $('nom').textContent = nomTempo(); dessineBeats(); Vis.creer(); Vues.jouer();
+navigator.storage?.persist?.().catch?.(() => {});
+if (!LS.get('vu', false) && !stats().L.length) Feuilles.accueil();
+Sync.bientot(300);
+if ('serviceWorker' in navigator && location.protocol === 'https:' || location.hostname === 'localhost') navigator.serviceWorker?.register('sw.js').catch(() => {});
+})();
