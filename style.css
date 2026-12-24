@@ -103,3 +103,4 @@ nav button{font-size:12.5px;letter-spacing:-.1px}
 #lecteur.nu #l-haut{opacity:0;transform:translateY(-12px)}#lecteur.nu #l-bas{opacity:0;transform:translateY(12px)}#lecteur.nu #l-haut>*,#lecteur.nu #l-bas>*{pointer-events:none}
 @media(max-width:350px){#l-point{display:none}#l-chrono span{font-size:13px}}
 .lien{display:flex;align-items:center;justify-content:center;border-radius:14px;background:var(--card);color:inherit;font-weight:650;text-decoration:none}
+.capo{display:inline-block;margin-top:6px;padding:2px 10px;border-radius:9px;background:var(--ink);color:var(--bg);font-size:14px}
