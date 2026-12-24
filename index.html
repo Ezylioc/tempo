@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <title>Tempo</title>
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self' https://api.github.com; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Métronome et suivi de pratique musicale.">
@@ -51,6 +51,7 @@
       <div id="jeu"><button id="tap">Tap</button><button id="play" class="main">Lancer</button></div>
     </section>
     <section id="v-morceaux" class="view scroll" hidden></section>
+    <section id="v-apprendre" class="view scroll" hidden></section>
     <section id="v-suivi" class="view scroll" hidden></section>
     <section id="v-reglages" class="view scroll" hidden></section>
   </main>

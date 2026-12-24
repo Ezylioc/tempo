@@ -27,16 +27,63 @@ const P = {
   suivi: '<path d="M5 20v-7M12 20V4M19 20V9"/>', reglages: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>',
   lire: '<path d="M8 5l11 7-11 7z" fill="currentColor"/>', pause: '<path d="M8 5v14M16 5v14" stroke-width="4"/>', chrono: '<circle cx="12" cy="13" r="8"/><path d="M12 9v4l3 2M9 2h6"/>',
   plus: '<path d="M12 5v14M5 12h14"/>', av: '<path d="M9 5l7 7-7 7"/>', ar: '<path d="M15 5l-7 7 7 7"/>', x: '<path d="M6 6l12 12M18 6L6 18"/>',
+  apprendre: '<path d="M12 6c-2-1.500-5-2-8-2v14c3 0 6 .5 8 2 2-1.500 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/>', ok: '<path d="M5 12l5 5 9-10"/>', son: '<path d="M4 9v6h4l5 4V5L8 9zM16 9c1.500 1.500 1.500 4.500 0 6"/>', photo: '<path d="M4 7h4l2-2h4l2 2h4v12H4z"/><circle cx="12" cy="13" r="3.500"/>',
   feu: '<path d="M12 3c1 4 6 6 6 11a6 6 0 0 1-12 0c0-2 1-3 2-4 0 2 1 3 2 3 1-3-1-6 2-10z"/>', jour: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.600 5.600L7 7M17 17l1.400 1.400M18.400 5.600L17 7M7 17l-1.400 1.400"/>', cal: '<path d="M5 6h14v14H5zM5 10h14M9 3v4M15 3v4"/>'
 };
 const ico = n => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true">${P[n]}</svg>`;
 
 /* ---------- données ---------- */
 const CFG0 = { but: 20, repos: 1, theme: 'laiton', nuit: false, visuel: 'balancier', flash: false, auto: true, lier: false, eveil: true, outils: { sig: true, sub: true, son: true, train: true, timer: true }, feter: true, u: 0 };
-const D = Object.assign({ v: 1, sessions: {}, songs: {}, defis: {}, cfg: {} }, LS.get('data', {}));
+const D = Object.assign({ v: 1, sessions: {}, songs: {}, defis: {}, accords: {}, cfg: {} }, LS.get('data', {}));
 D.cfg = { ...CFG0, ...D.cfg, outils: { ...CFG0.outils, ...D.cfg.outils } };
 const C = D.cfg;
 let cache = null;
+const TYPES = ['sessions', 'songs', 'defis', 'accords'];
+
+/* ---------- accords ---------- */
+const RACINES = { C: 'Do', 'C#': 'Do#', D: 'Ré', 'D#': 'Ré#', Eb: 'Mib', E: 'Mi', F: 'Fa', 'F#': 'Fa#', G: 'Sol', 'G#': 'Sol#', Ab: 'Lab', A: 'La', Bb: 'Sib', B: 'Si' };
+const QUAL = { maj: ['', ' majeur', 'majeur'], m: ['m', ' mineur', 'mineur'], 7: ['7', ' 7', 'septieme'], maj7: ['maj7', ' majeur 7', 'septieme'], m7: ['m7', ' mineur 7', 'septieme'], 5: ['5', ' 5 (power chord)', 'puissance'], sus2: ['sus2', ' sus2', 'autre'], sus4: ['sus4', ' sus4', 'autre'], add9: ['add9', ' add9', 'autre'], '6/9': ['6/9', ' 6/9', 'autre'], 6: ['6', ' 6', 'autre'], dim: ['dim', ' diminué', 'autre'], aug: ['aug', ' augmenté', 'autre'] };
+const FAM = { majeur: 'Majeurs', mineur: 'Mineurs', septieme: 'Septièmes', puissance: 'Power chords', autre: 'Autres' };
+const famDe = a => (QUAL[a.q] || QUAL.maj)[2], nomEn = a => (RACINES[a.r] ? a.r : 'C') + (QUAL[a.q] || QUAL.maj)[0] + (a.var ? ` (${a.var})` : ''), nomFr = a => (RACINES[a.r] || 'Do') + (QUAL[a.q] || QUAL.maj)[1];
+const codeDe = a => { const c = a.c.map(v => v < 0 ? 'x' : v); return c.join(c.some(v => v > 9) ? ' ' : ''); };
+// racine, qualité, cases (grave vers aigu, -1 = ne pas jouer), doigts, cordes facultatives, note
+const BASE = [['E', 'maj', [0, 2, 2, 1, 0, 0], '023100'], ['A', 'maj', [-1, 0, 2, 2, 2, 0], '001230'], ['D', 'maj', [-1, -1, 0, 2, 3, 2], '000132'], ['G', 'maj', [3, 2, 0, 0, 0, 3], '310004', [1], 'Index facultatif : l’annulaire peut étouffer la corde de La.'], ['C', 'maj', [-1, 3, 2, 0, 1, 0], '032010'], ['F', 'maj', [1, 3, 3, 2, 1, 1], '134211', [], 'Barré à la case 1.'],
+  ['E', 'm', [0, 2, 2, 0, 0, 0], '023000'], ['A', 'm', [-1, 0, 2, 2, 1, 0], '002310'], ['D', 'm', [-1, -1, 0, 2, 3, 1], '000231'], ['B', 'm', [-1, 2, 4, 4, 3, 2], '013421', [], 'Barré à la case 2.'],
+  ['E', '7', [0, 2, 0, 1, 0, 0], '020100'], ['A', '7', [-1, 0, 2, 0, 2, 0], '002030'], ['D', '7', [-1, -1, 0, 2, 1, 2], '000213'], ['G', '7', [3, 2, 0, 0, 0, 1], '320001'], ['C', '7', [-1, 3, 2, 3, 1, 0], '032410'], ['B', '7', [-1, 2, 1, 2, 0, 2], '021304'], ['F', 'maj7', [-1, -1, 3, 2, 1, 0], '003210'],
+  ['E', '5', [0, 2, 2, -1, -1, -1], '012000'], ['A', '5', [-1, 0, 2, 2, -1, -1], '001200'], ['G', '5', [3, 5, 5, -1, -1, -1], '134000'], ['A', 'sus2', [-1, 0, 2, 2, 0, 0], '001200'], ['D', 'sus4', [-1, -1, 0, 2, 3, 3], '000134'], ['C', 'add9', [-1, 3, 2, 0, 3, 0], '021030'], ['D', '6/9', [2, 0, 2, 0, 0, 0], '203000']];
+for (const [i, [ra, q, c, d, opt, note]] of BASE.entries()) { const id = 'b' + ra + (q === 'maj' ? '' : q.replace('/', '')); D.accords[id] ||= { id, r: ra, q, c, d: [...d].map(Number), opt: opt || [], note: note || '', appris: false, rang: i, u: 1 }; }
+const accords = () => Object.values(D.accords).filter(a => !a.del).sort((a, b) => (a.rang ?? 99) - (b.rang ?? 99) || (a.cree || 0) - (b.cree || 0));
+const accord = id => D.accords[id] && !D.accords[id].del ? D.accords[id] : null;
+function schema(a, edit) { // cases affichées : 4, à partir de la case de départ
+  const jouees = a.c.filter(v => v > 0), dep = edit ? a.dep || 1 : Math.max(...jouees, 0) <= 4 ? 1 : Math.min(...jouees), n = Math.max(4, Math.max(...jouees, 0) - dep + 1), X = i => 22 + i * 16, Y = v => 26 + (v - dep + .5) * 22, bas = 26 + n * 22;
+  let h = `<path d="M22 26H102" stroke="var(--ink)" stroke-width="${dep === 1 ? 5 : 1.500}" stroke-linecap="square"/>`;
+  for (let i = 1; i <= n; i++) h += `<path d="M22 ${26 + i * 22}H102" stroke="var(--ink)" stroke-width="1.200" opacity=".55"/>`;
+  for (let i = 0; i < 6; i++) h += `<path d="M${X(i)} 26V${bas}" stroke="var(--ink)" stroke-width="1.200" opacity=".55"/>`;
+  if (dep > 1) h += `<text x="6" y="41" font-size="13" font-weight="700" text-anchor="middle" fill="var(--ink)">${dep}</text>`;
+  for (let f = 1; f <= 4; f++) { const m = a.d.map((d, i) => d === f && a.c[i] > 0 ? i : -1).filter(i => i >= 0); if (m.length > 1 && m.every(i => a.c[i] === a.c[m[0]]) && a.c[m[0]] >= dep) h += `<rect x="${X(m[0]) - 8}" y="${Y(a.c[m[0]]) - 8}" width="${X(m.at(-1)) - X(m[0]) + 16}" height="16" rx="8" fill="var(--main)" opacity=".5"/>`; }
+  a.c.forEach((v, i) => {
+    if (v <= 0) h += v ? `<path d="M${X(i) - 4} 10l8 8M${X(i) + 4} 10l-8 8" stroke="var(--hot)" stroke-width="2" stroke-linecap="round"/>` : `<circle cx="${X(i)}" cy="14" r="4.200" fill="none" stroke="var(--ink)" stroke-width="1.500"/>`;
+    else if (v >= dep) { const o = (a.opt || []).includes(i); h += `<circle cx="${X(i)}" cy="${Y(v)}" r="8" fill="${o ? 'var(--bg)' : 'var(--main)'}" ${o ? 'stroke="var(--ink)" stroke-width="1.500" stroke-dasharray="3 2.500"' : ''}/><text x="${X(i)}" y="${Y(v) + 4}" text-anchor="middle" font-size="11.500" font-weight="800" fill="${o ? 'var(--ink)' : 'var(--on)'}">${a.d[i] || ''}</text>`; }
+  });
+  if (edit) for (let i = 0; i < 6; i++) for (let v = 0; v <= n; v++) h += `<rect data-i="${i}" data-c="${v ? v + dep - 1 : 0}" x="${X(i) - 8}" y="${v ? 26 + (v - 1) * 22 : 2}" width="16" height="${v ? 22 : 24}" fill="transparent"/>`;
+  return `<svg viewBox="0 0 112 ${bas + 6}" role="img" aria-label="${esc(nomFr(a))}, ${codeDe(a)}">${h}</svg>`;
+}
+const vignette = (a, act) => `<button class="acc" data-act="${act}:${a.id}"><b>${esc(nomEn(a))}</b>${schema(a)}<small>${esc(nomFr(a).replace(' (power chord)', ''))}</small>${a.appris ? `<em>${ico('ok')}</em>` : ''}</button>`;
+
+/* ---------- images (hors du stockage principal) ---------- */
+const Img = {
+  base: null, vues: {},
+  ouvrir() { return this.base ||= new Promise((ok, ko) => { const q = indexedDB.open('tempo', 1); q.onupgradeneeded = () => q.result.createObjectStore('fichiers'); q.onsuccess = () => ok(q.result); q.onerror = () => { this.base = null; ko(q.error); }; }); },
+  async op(mode, f) { const b = await this.ouvrir(); return new Promise((ok, ko) => { const t = b.transaction('fichiers', mode), q = f(t.objectStore('fichiers')); t.oncomplete = () => ok(q.result); t.onerror = t.onabort = () => ko(t.error); }); },
+  lire(id) { return this.vues[id] ? Promise.resolve(this.vues[id]) : this.op('readonly', s => s.get(id)).then(v => { if (v) this.vues[id] = v; return v; }); },
+  async ecrire(id, url) { await this.op('readwrite', s => s.put(url, id)); this.vues[id] = url; },
+  async reduire(f, cote = 480) { const u = URL.createObjectURL(f); try { const i = new Image(); i.src = u; await i.decode(); const m = Math.min(i.naturalWidth, i.naturalHeight), t = Math.min(cote, m), c = document.createElement('canvas'); c.width = c.height = t; c.getContext('2d').drawImage(i, (i.naturalWidth - m) / 2, (i.naturalHeight - m) / 2, m, m, 0, 0, t, t); return c.toDataURL('image/jpeg', .82); } finally { URL.revokeObjectURL(u); } },
+  poser(el) { for (const i of el.querySelectorAll('img[data-f]')) this.lire(i.dataset.f).then(u => { if (u) { i.src = u; i.hidden = false; } }).catch(() => {}); },
+  utiles: () => [...new Set(chansons().map(c => c.pochette).filter(id => /^f[a-z0-9]+$/.test(id || '')))]
+};
+const pochette = (c, t) => `<span class="poch" style="--t:${t}px">${ico('morceaux')}${c.pochette ? `<img data-f="${esc(c.pochette)}" alt="" hidden>` : ''}</span>`;
+const JEUX = { acc: 'Accompagnement', solo: 'Solo', deux: 'Les deux' };
+const jeuDe = c => JEUX[c.jeu] ? c.jeu : 'acc', accordsDe = c => [...new Set((c.lignes || []).map(l => l.a))].filter(accord);
 const sauver = (sync = true) => {
   cache = null;
   if (!LS.set('data', D)) toast('Stockage plein ou bloqué : la séance n’est pas enregistrée.');
@@ -51,7 +98,7 @@ const genre = c => c.kind === 'exo' || c.kind === 'musique' ? c.kind : /araign|g
 const etatDe = c => ETATS[c.etat] ? c.etat : 'cours', catDe = c => CATS[c.cat] ? c.cat : 'technique';
 const mmss = s => Math.floor(s / 60) + ':' + p2(s % 60);
 function defis() { // changements d'accords, regroupés par enchaînement et ramenés à la minute
-  const G = {}; for (const d of Object.values(D.defis).filter(d => !d.del && d.n > 0 && d.sec > 0).sort((a, b) => a.at - b.at)) { const k = String(d.nom || 'Accords').trim().toLowerCase(), v = Math.round(d.n * 60 / d.sec), g = G[k] ||= { nom: d.nom || 'Accords', pts: [], best: 0 }; g.pts.push([jNum(d.day), v]); g.best = Math.max(g.best, v); g.dernier = d; }
+  const G = {}; for (const d of Object.values(D.defis).filter(d => !d.del && d.n > 0 && d.sec > 0).sort((a, b) => a.at - b.at)) { const pa = d.paire?.map(accord), nom = pa?.every(Boolean) ? pa.map(nomEn).join(' ↔ ') : d.nom || 'Accords', k = d.paire ? [...d.paire].sort().join('|') : String(nom).trim().toLowerCase(), v = Math.round(d.n * 60 / d.sec), g = G[k] ||= { nom, cle: k, paire: d.paire, pts: [], best: 0 }; g.pts.push([jNum(d.day), v]); g.best = Math.max(g.best, v); g.dernier = d; }
   return Object.values(G).sort((a, b) => b.dernier.at - a.dernier.at);
 }
 const chansons = () => Object.values(D.songs).filter(x => !x.del);
@@ -97,7 +144,7 @@ function badges() {
     b('h1', '1 h', 'Échauffé', '1 heure au total', Math.floor(s.total), 60), b('h10', '10 h', 'Mains sûres', '10 heures au total', Math.floor(s.total), 600),
     b('h50', '50 h', 'Endurant', '50 heures au total', Math.floor(s.total), 3000), b('h100', '100 h', 'Centenaire', '100 heures au total', Math.floor(s.total), 6000),
     b('long', '60', 'Grande scène', 'Une séance d’une heure', s.maxS, 60), b('plein', '7/7', 'Semaine pleine', 'Jouer du lundi au dimanche', +s.semPleine, 1),
-    b('rep', '5', 'Répertoire', 'Ajouter 5 musiques ou exercices', ch.length, 5), b('c30', '30', 'Doigts agiles', '30 changements d’accords en 1 min', chg, 30), b('c60', '60', 'Sans couture', '60 changements d’accords en 1 min', chg, 60), b('but', 'BPM', 'Dans le tempo', 'Atteindre le tempo visé d’un morceau', finis, 1),
+    b('rep', '5', 'Répertoire', 'Ajouter 5 musiques ou exercices', ch.length, 5), b('c30', '30', 'Doigts agiles', '30 changements d’accords en 1 min', chg, 30), b('a5', '5', 'Vocabulaire', '5 accords appris', accords().filter(a => a.appris).length, 5), b('a15', '15', 'Polyglotte', '15 accords appris', accords().filter(a => a.appris).length, 15), b('c60', '60', 'Sans couture', '60 changements d’accords en 1 min', chg, 60), b('but', 'BPM', 'Dans le tempo', 'Atteindre le tempo visé d’un morceau', finis, 1),
     b('but5', '×5', 'Virtuose', 'Atteindre 5 tempos visés', finis, 5), b('g20', '+20', 'Accélération', 'Gagner 20 BPM sur un morceau', gain, 20),
     b('mat', '6 h', 'Lève-tôt', 'Jouer avant 8 h', +s.matin, 1), b('soir', '22 h', 'Noctambule', 'Jouer après 22 h', +s.soir, 1), b('ret', '↻', 'De retour', 'Reprendre après une pause', +s.retour, 1)
   ];
@@ -199,18 +246,20 @@ async function eveil() { // écran allumé pendant le jeu ou une séance
   else if (!veut && verrou) { verrou.release().catch(() => {}); verrou = null; }
 }
 const nomTempo = () => NOMS.find(n => M.bpm < n[0])[1];
-function poserTempo(v) { M.bpm = clamp(Math.round(v) || M.bpm, MIN, MAX); $('bpm').textContent = M.bpm; if (!on) $('nom').textContent = nomTempo(); Vis.tempo(); gardeM(); }
+function poserTempo(v) { M.bpm = clamp(Math.round(v) || M.bpm, MIN, MAX); $('bpm').textContent = M.bpm; if ($('k-bpm')) $('k-bpm').textContent = M.bpm; if (!on) $('nom').textContent = nomTempo(); Vis.tempo(); gardeM(); }
 function tempo(v) { poserTempo(v); bpmJeu = depart = M.bpm; noteTempo(); }
 let allumé = -1;
 function allume(i) { if (i === allumé) return; const b = $('beats').children; b[allumé]?.classList.remove('on'); b[i]?.classList.add('on'); allumé = i; }
-let flashN = -1, dernierB = 0;
+let colonne = -1, flashN = -1, dernierB = 0;
 function image() {
   if (!on) return; requestAnimationFrame(image);
-  if (!ctx || document.hidden || onglet !== 'jouer') return;
+  const fiche = !$('sheet').hidden && $('corps').querySelector('.strums.live');
+  if (!ctx || document.hidden || (onglet !== 'jouer' && !fiche)) return;
   const now = ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0);
   while (file.length > 1 && file[1].t <= now) file.shift();
   const e = file[0]; if (!e || e.t > now) return;
   const p = Math.min(1, (now - e.t) / e.d);
+  if (fiche && e.bar >= 0) { const k = Math.floor((e.bar * M.beats + e.i + Math.min(p, .99)) * 2); if (k !== colonne) { colonne = k; for (const l of fiche.children) { const c = l.lastElementChild.children; for (let j = 0; j < c.length; j++) c[j].classList.toggle('la', j === k % c.length); } } }
   allume(p < .5 && !e.tait ? e.i : -1); Vis.bouge(e, p);
   if (e.n !== flashN) {
     flashN = e.n;
@@ -250,7 +299,7 @@ const Vis = {
 };
 function dessineBeats() { allumé = -1; $('beats').innerHTML = M.acc.map((a, i) => `<button class="a${a}" data-beat="${i}" aria-label="Temps ${i + 1}, ${['muet', 'normal', 'accentué'][a]}"></button>`).join(''); }
 function dessineJeu() {
-  $('play').textContent = on ? 'Arrêter' : 'Lancer';
+  $('play').textContent = on ? 'Arrêter' : 'Lancer'; if ($('k-play')) $('k-play').textContent = $('play').textContent; if (!on) { colonne = -1; for (const x of document.querySelectorAll('.strum .la')) x.classList.remove('la'); }
   const t = M.ramp.on && M.muet.on ? '2 actifs' : M.ramp.on ? 'Vers ' + M.ramp.but : M.muet.on ? 'Muets' : 'Aucun';
   const o = [['sig', 'Mesure', M.beats + ' temps'], ['sub', 'Subdiv.', SUBS[M.sub][0]], ['son', 'Son', SONS[M.son]], ['train', 'Entraîn.', t], ['timer', 'Timer', R ? 'En cours' : mmss(T.sec)]].filter(x => C.outils[x[0]]);
   $('outils').innerHTML = o.map(x => `<button data-act="outil:${x[0]}" class="${x[0] === 'train' && (M.ramp.on || M.muet.on) || x[0] === 'timer' && R ? 'actif' : ''}">${x[1]}<b>${x[2]}</b></button>`).join(''); $('outils').hidden = !o.length;
@@ -258,10 +307,11 @@ function dessineJeu() {
 }
 
 /* ---------- timer ---------- */
-const T = Object.assign({ sec: 60, metro: false, prep: true, compte: true, alarme: 'cloche', nom: '' }, LS.get('timer', {}));
+const T = Object.assign({ sec: 60, metro: false, prep: true, compte: true, alarme: 'cloche', nom: '', a: null, b: null }, LS.get('timer', {}));
 const gardeT = () => LS.set('timer', T);
 const ALARMES = { cloche: 'Cloche', bip: 'Bip', douce: 'Douce' };
 let R = null, sonnerie = null;
+const paire = () => T.compte && T.a !== T.b && accord(T.a) && accord(T.b) ? [T.a, T.b] : null;
 const Minuteur = {
   bip(f, d, v) { if (ctx?.state === 'running') note(ctx.currentTime + .01, 'sine', f, f, d, v, ctx.destination); },
   sonner() {
@@ -282,13 +332,13 @@ const Minuteur = {
     if (!R || R.phase === 'pause') return; let reste = R.fin - Date.now();
     if (R.phase === 'prep' && reste <= 0) { R.phase = 'run'; R.fin += R.total; R.vu = -1; reste = R.fin - Date.now(); this.depart(); }
     if (R.phase === 'run' && reste <= 0) return this.termine();
-    const n = Math.ceil(reste / 1000); if (n !== R.vu) { R.vu = n; if (n <= 3) this.bip(R.phase === 'prep' ? 660 : 990, .1, .5); if ($('t-num')) { $('t-num').textContent = R.phase === 'prep' ? n : mmss(n); $('t-txt').textContent = R.phase === 'prep' ? 'Prépare-toi' : 'Touche pour mettre en pause'; } }
+    const n = Math.ceil(reste / 1000); if (n !== R.vu) { R.vu = n; if (n <= 3) this.bip(R.phase === 'prep' ? 660 : 990, .1, .5); if ($('t-num')) { $('t-num').textContent = R.phase === 'prep' ? n : mmss(n); $('t-txt').textContent = R.phase === 'prep' ? 'Prépare-toi' : paire() ? '' : 'Touche pour mettre en pause'; } }
     if ($('t-arc')) $('t-arc').style.strokeDasharray = `${R.phase === 'prep' ? 100 : reste / R.total * 100} 200`;
   },
   pause() { if (!R) return; if (R.phase === 'pause') { R.phase = R.avant; R.fin = Date.now() + R.reste; R.vu = -1; if (R.metro && !on) lancer(); this.tic(); } else { R.avant = R.phase; R.reste = R.fin - Date.now(); R.phase = 'pause'; if (R.metro && on) arreter(); $('t-txt').textContent = 'Touche pour reprendre'; } eveil(); },
   arreter() { clearInterval(this.h); const m = R?.metro; R = null; if (m && on) arreter(); Vis.creer(); dessineJeu(); eveil(); },
   termine() { const sec = R.total / 1000; this.arreter(); this.sonner(); if (!$('sheet').hidden) return toast('Temps écoulé', 'Noter', () => Feuilles.resultat(sec)); Feuilles.resultat(sec); },
-  dessine() { $('visuel').innerHTML = `<svg viewBox="0 0 320 320" id="t-rond" role="button" aria-label="Timer, toucher pour mettre en pause"><circle cx="160" cy="160" r="142" fill="none" stroke="var(--line)" stroke-width="18"/><circle id="t-arc" cx="160" cy="160" r="142" fill="none" stroke="var(--hot)" stroke-width="18" stroke-linecap="round" pathLength="100" stroke-dasharray="100 200" transform="rotate(-90 160 160)"/><text id="t-num" x="160" y="182" text-anchor="middle" font-size="92" font-weight="800" fill="var(--ink)" style="font-variant-numeric:tabular-nums">${mmss(R.total / 1000)}</text><text id="t-txt" x="160" y="222" text-anchor="middle" font-size="16" fill="var(--ink)"></text></svg><button id="t-stop" class="ic" aria-label="Arrêter le timer">${ico('x')}</button>`; R.vu = -1; if (R.phase === 'pause') { $('t-num').textContent = mmss(Math.ceil(R.reste / 1000)); $('t-txt').textContent = 'Touche pour reprendre'; $('t-arc').style.strokeDasharray = `${R.reste / R.total * 100} 200`; } }
+  dessine() { const pa = paire(), v = $('visuel'); v.innerHTML = `<div id="t-zone" class="${pa ? v.clientHeight > 270 ? 'avec' : 'avec cote' : ''}">${pa ? `<div>${`<b>${esc(nomEn(accord(pa[0])))}</b>`}${schema(accord(pa[0]))}</div>` : ''}<svg viewBox="0 0 320 320" id="t-rond" role="button" aria-label="Timer, toucher pour mettre en pause"><circle cx="160" cy="160" r="142" fill="none" stroke="var(--line)" stroke-width="18"/><circle id="t-arc" cx="160" cy="160" r="142" fill="none" stroke="var(--hot)" stroke-width="18" stroke-linecap="round" pathLength="100" stroke-dasharray="100 200" transform="rotate(-90 160 160)"/><text id="t-num" x="160" y="182" text-anchor="middle" font-size="92" font-weight="800" fill="var(--ink)" style="font-variant-numeric:tabular-nums">${mmss(R.total / 1000)}</text><text id="t-txt" x="160" y="222" text-anchor="middle" font-size="16" fill="var(--ink)"></text></svg>${pa ? `<div><b>${esc(nomEn(accord(pa[1])))}</b>${schema(accord(pa[1]))}</div>` : ''}</div><button id="t-stop" class="ic" aria-label="Arrêter le timer">${ico('x')}</button>`; R.vu = -1; if (R.phase === 'pause') { $('t-num').textContent = mmss(Math.ceil(R.reste / 1000)); $('t-txt').textContent = 'Touche pour reprendre'; $('t-arc').style.strokeDasharray = `${R.reste / R.total * 100} 200`; } }
 };
 
 /* ---------- séance en cours ---------- */
@@ -322,6 +372,15 @@ const Sync = {
   url() { return `https://api.github.com/repos/${this.conf().depot.split('/').map(encodeURIComponent).join('/')}/contents/pratique.json`; },
   bientot(ms = 1500) { if (!this.conf()) return; clearTimeout(this.minuteur); this.minuteur = setTimeout(() => this.lancer(), ms); },
   lancer() { return this.cours ||= this.faire().finally(() => { this.cours = null; if (LS.get('sale', false) && this.etat === 'ok') this.bientot(4000); if (onglet === 'reglages') Vues.reglages(); }); },
+  async images() { // chaque image est un fichier à part, envoyé ou reçu une seule fois
+    const faits = new Set(LS.get('images', [])); let recu = false;
+    for (const id of Img.utiles()) try {
+      const url = this.url().replace('pratique.json', `images/${id}.txt`), ici = await Img.lire(id);
+      if (!ici) { const r = await this.api(url); if (!r.ok) continue; const v = this.txt((await r.json()).content || ''); if (/^data:image\/jpeg;base64,[\w+/=]+$/.test(v)) { await Img.ecrire(id, v); faits.add(id); recu = true; } }
+      else if (!faits.has(id)) { const w = await this.api(url, { method: 'PUT', body: JSON.stringify({ message: 'Ajout d’une pochette', content: this.b64(ici) }) }); if (w.ok || w.status === 422) faits.add(id); }
+    } catch {}
+    LS.set('images', [...faits]); if (recu && $('sheet').hidden) Vues[onglet]();
+  },
   async faire(essai = 0) {
     if (!this.conf()) return; if (navigator.onLine === false) { this.etat = 'Hors ligne, envoi dès le retour du réseau'; return; }
     try {
@@ -332,11 +391,11 @@ const Sync = {
       const envoi = !loin || differe(loin);
       if (envoi) {
         LS.set('sale', false);
-        const w = await this.api(this.url(), { method: 'PUT', body: JSON.stringify({ message: 'Mise à jour de la pratique', content: this.b64(JSON.stringify({ v: 1, sessions: D.sessions, songs: D.songs, defis: D.defis, cfg: D.cfg })), sha }) });
+        const w = await this.api(this.url(), { method: 'PUT', body: JSON.stringify({ message: 'Mise à jour de la pratique', content: this.b64(JSON.stringify({ v: 1, sessions: D.sessions, songs: D.songs, defis: D.defis, accords: D.accords, cfg: D.cfg })), sha }) });
         if ((w.status === 409 || w.status === 422) && essai < 3) { LS.set('sale', true); await new Promise(s => setTimeout(s, 700)); return this.faire(essai + 1); }
         if (!w.ok) { LS.set('sale', true); throw w; }
       } else LS.set('sale', false);
-      this.etat = 'ok'; LS.set('sync.quand', Date.now()); if (recu) tout();
+      this.etat = 'ok'; LS.set('sync.quand', Date.now()); if (recu) tout(); await this.images();
     } catch (e) {
       LS.set('sale', true);
       this.etat = e?.status === 401 ? 'Clé refusée ou expirée' : e?.status === 403 ? 'La clé n’a pas le droit d’écrire, ou GitHub limite les demandes' : e?.status === 404 ? 'Dépôt introuvable avec cette clé' : 'GitHub ne répond pas, nouvel essai plus tard';
@@ -345,19 +404,24 @@ const Sync = {
 };
 function fusion(L) { // la version la plus récente de chaque élément gagne
   let n = false; if (!L || typeof L !== 'object') return n;
-  for (const t of ['sessions', 'songs', 'defis']) for (const [id, o] of Object.entries(L[t] || {})) if (o && typeof o === 'object' && o.id === id && /^[\w-]+$/.test(id) && (!D[t][id] || (+o.u || 0) > (+D[t][id].u || 0))) { D[t][id] = o; n = true; }
+  for (const t of TYPES) for (const [id, o] of Object.entries(L[t] || {})) if (o && typeof o === 'object' && o.id === id && /^[\w-]+$/.test(id) && (!D[t][id] || (+o.u || 0) > (+D[t][id].u || 0))) { D[t][id] = o; n = true; }
   for (const o of Object.values(D.sessions)) for (const k of ['min', 'tempo', 'lo', 'hi', 'feel', 'at', 'u']) if (k in o) o[k] = +o[k] || 0;
   for (const o of Object.values(D.songs)) for (const k of ['best', 'but', 'depart', 'beats', 'cree', 'u']) if (k in o) o[k] = +o[k] || 0;
+  const ent = (v, a, z, d) => Array.from({ length: 6 }, (_, i) => { const x = Math.round(+v?.[i]); return x >= a && x <= z ? x : d; });
+  for (const o of Object.values(D.accords)) if (!o.del) { o.c = ent(o.c, -1, 24, -1); o.d = ent(o.d, 0, 4, 0); o.opt = Array.isArray(o.opt) ? o.opt.map(Number) : []; }
+  for (const o of Object.values(D.songs)) if (o.lignes) o.lignes = Array.isArray(o.lignes) ? o.lignes.filter(l => l && /^[\w-]+$/.test(l.a)).map(l => ({ a: l.a, p: String(l.p || '').replace(/[^DU.]/g, '.').slice(0, 16) })) : [];
+  for (const o of Object.values(D.defis)) if (o.paire && !(Array.isArray(o.paire) && o.paire.length === 2 && o.paire.every(x => /^[\w-]+$/.test(x)))) delete o.paire;
   for (const o of Object.values(D.defis)) if (!o.del) { for (const k of ['n', 'sec', 'at', 'u']) o[k] = +o[k] || 0; if (!/^\d{4}-\d\d-\d\d$/.test(o.day)) o.day = jTxt(auj()); }
   if (L.cfg && (+L.cfg.u || 0) > (C.u || 0)) { Object.assign(C, L.cfg, { outils: { ...C.outils, ...L.cfg.outils } }); C.but = clamp(+C.but || 20, 5, 240); C.repos = clamp(+C.repos || 0, 0, 4); n = true; }
   if (n) sauver(false); return n;
 }
-const differe = L => ['sessions', 'songs', 'defis'].some(t => Object.entries(D[t]).some(([id, o]) => (+o.u || 0) > (+L[t]?.[id]?.u || 0))) || (C.u || 0) > (+L.cfg?.u || 0);
+const differe = L => TYPES.some(t => Object.entries(D[t]).some(([id, o]) => (+o.u || 0) > (+L[t]?.[id]?.u || 0))) || (C.u || 0) > (+L.cfg?.u || 0);
 
 /* ---------- feuille du bas ---------- */
 let ferme = null;
-function feuille(html, fin) { $('corps').innerHTML = html; ferme = fin || null; $('voile').hidden = $('sheet').hidden = false; $('sheet').style.transform = ''; $('corps').scrollTop = 0; $('sheet').focus({ preventScroll: true }); }
-function fermer() { if ($('sheet').hidden) return; document.activeElement?.blur(); const f = ferme; ferme = null; const fin = () => { $('voile').hidden = $('sheet').hidden = true; $('sheet').style.transform = ''; f?.(); }; if (calme.matches) return fin(); const h = $('sheet').style.transform; $('sheet').animate([{ transform: h || 'none' }, { transform: 'translateY(100%)' }], { duration: 180, easing: 'ease-in' }).onfinish = fin; }
+let nF = 0;
+function feuille(html, fin) { nF++; for (const a of $('sheet').getAnimations()) if (!(a instanceof CSSAnimation)) a.cancel(); $('corps').innerHTML = html; ferme = fin || null; $('voile').hidden = $('sheet').hidden = false; $('sheet').style.transform = ''; Img.poser($('corps')); $('corps').scrollTop = 0; $('sheet').focus({ preventScroll: true }); }
+function fermer() { if ($('sheet').hidden) return; document.activeElement?.blur(); const f = ferme, no = nF; ferme = null; const fin = () => { if (no !== nF) return f?.(); $('voile').hidden = $('sheet').hidden = true; $('sheet').style.transform = ''; f?.(); }; if (calme.matches) return fin(); const h = $('sheet').style.transform; $('sheet').animate([{ transform: h || 'none' }, { transform: 'translateY(100%)' }], { duration: 180, easing: 'ease-in' }).onfinish = fin; }
 $('voile').onclick = fermer;
 { let y = null, t0 = 0; const p = $('poignee'), s = $('sheet');
   p.onpointerdown = e => { y = e.clientY; t0 = e.timeStamp; p.setPointerCapture(e.pointerId); s.style.animation = 'none'; };
@@ -388,39 +452,81 @@ const Feuilles = {
     $('corps').querySelector('.pave').onclick = e => { const k = e.target.dataset.k; if (!k) return; if (k === 'OK') { if (+v) tempo(+v); return fermer(); } v = k === '⌫' ? v.slice(0, -1) : (v + k).slice(0, 3); if (+v > MAX) v = String(MAX); $('saisi').textContent = v || M.bpm; }; },
   choisir() {
     const c = c => `<button class="carte" data-act="charger:${c.id}"><b>${esc(c.name)}</b>${c.id === M.song ? ' · en cours' : ''}<br><small>${c.best ? c.best + ' BPM' : 'Pas encore de tempo'}${c.but ? ` sur ${c.but}` : ''}</small></button>`, L = triChansons(), g = (k, n) => { const x = L.filter(c => genre(c) === k); return x.length ? `<p class="titre pt ${k}">${n}</p>${x.map(c).join('')}` : ''; };
-    feuille(`<h2>Sur quoi tu travailles ?</h2><div>${g('musique', 'Musiques')}${g('exo', 'Exercices')}</div><div class="duo"><button class="main" data-act="nouveau:musique">Nouvelle musique</button><button class="main" data-act="nouveau:exo">Nouvel exercice</button></div>${M.song ? '<button class="txt" data-act="charger:">Jouer librement</button>' : ''}`);
+    feuille(`<h2>Sur quoi tu travailles ?</h2>${accordsDe(D.songs[M.song] || {}).length ? `<button class="wide main" data-act="chanson:${M.song}">Ouvrir la fiche en cours</button>` : ''}<div>${g('musique', 'Musiques')}${g('exo', 'Exercices')}</div><div class="duo"><button class="main" data-act="nouveau:musique">Nouvelle musique</button><button class="main" data-act="nouveau:exo">Nouvel exercice</button></div>${M.song ? '<button class="txt" data-act="charger:">Jouer librement</button>' : ''}`);
   },
   editer(c, k = 'musique') {
-    const n = !c; c = c || { name: '', but: '', best: '', note: '', kind: k }; let g = genre(c), etat = n ? 'cours' : etatDe(c), cat = catDe(c);
+    const n = !c; c = c || { name: '', but: '', best: '', note: '', kind: k }; let pdc = c.pochette || '', jeu = jeuDe(c), g = genre(c), etat = n ? 'cours' : etatDe(c), cat = catDe(c);
     const bt = (L, v) => Object.entries(L).map(([a, b]) => `<button data-v="${a}" aria-pressed="${a === v}">${b}</button>`).join(''), pose = (id, f) => { $(id).onclick = e => { const v = e.target.dataset.v; if (!v) return; f(v); for (const b of $(id).children) b.setAttribute('aria-pressed', b.dataset.v === v); maj(); }; };
-    feuille(`<h2 id="e-t"></h2><div class="seg" id="e-g" style="margin:0">${bt({ musique: 'Musique', exo: 'Exercice' }, g)}</div><label class="f">Nom<input id="e-nom" maxlength="80" autocomplete="off" enterkeyhint="done" value="${esc(c.name)}"></label><label class="f" id="e-la">Artiste<input id="e-art" maxlength="60" autocomplete="off" placeholder="Facultatif" value="${esc(c.artiste)}"></label><div class="choix" id="e-etat">${bt({ envie: 'À apprendre', cours: 'En cours', su: 'Maîtrisée' }, etat)}</div><div class="choix" id="e-cat">${bt({ ...CATS, autre: 'Autre' }, cat)}</div><div class="duo"><label class="f">Tempo actuel<input id="e-best" inputmode="numeric" maxlength="3" placeholder="${M.bpm}" value="${esc(c.best || '')}"></label><label class="f">Tempo visé<input id="e-but" inputmode="numeric" maxlength="3" placeholder="120" value="${esc(c.but || '')}"></label></div><label class="f">Note<textarea id="e-note" rows="2" maxlength="500" placeholder="Doigté, passage difficile…">${esc(c.note)}</textarea></label><p id="e-err" role="alert" hidden></p><button class="wide main" id="e-ok">${n ? 'Ajouter' : 'Enregistrer'}</button>`);
-    const maj = () => { const x = g === 'exo'; $('e-t').textContent = !n ? 'Modifier' : x ? 'Nouvel exercice' : 'Nouvelle musique'; $('e-la').hidden = $('e-etat').hidden = x; $('e-cat').hidden = !x; }; pose('e-g', v => { g = v; }); pose('e-etat', v => { etat = v; }); pose('e-cat', v => { cat = v; }); maj();
+    feuille(`<h2 id="e-t"></h2><div class="seg" id="e-g" style="margin:0">${bt({ musique: 'Musique', exo: 'Exercice' }, g)}</div><label class="f">Nom<input id="e-nom" maxlength="80" autocomplete="off" enterkeyhint="done" value="${esc(c.name)}"></label><div class="row" id="e-po"><label class="row grow" style="cursor:pointer"><span id="e-ap">${pochette(c, 64)}</span><b>Choisir la pochette</b><input id="e-img" type="file" accept="image/*" hidden></label><button class="txt" id="e-sup">Retirer</button></div><label class="f" id="e-la">Artiste<input id="e-art" maxlength="60" autocomplete="off" placeholder="Facultatif" value="${esc(c.artiste)}"></label><div class="choix" id="e-jeu">${bt(JEUX, jeu)}</div><div class="choix" id="e-etat">${bt({ envie: 'À apprendre', cours: 'En cours', su: 'Maîtrisée' }, etat)}</div><div class="choix" id="e-cat">${bt({ ...CATS, autre: 'Autre' }, cat)}</div><div class="duo"><label class="f">Tempo actuel<input id="e-best" inputmode="numeric" maxlength="3" placeholder="${M.bpm}" value="${esc(c.best || '')}"></label><label class="f">Tempo visé<input id="e-but" inputmode="numeric" maxlength="3" placeholder="120" value="${esc(c.but || '')}"></label></div><label class="f">Note<textarea id="e-note" rows="2" maxlength="500" placeholder="Doigté, passage difficile…">${esc(c.note)}</textarea></label><p id="e-err" role="alert" hidden></p><button class="wide main" id="e-ok">${n ? 'Ajouter' : 'Enregistrer'}</button>`);
+    const maj = () => { const x = g === 'exo'; $('e-t').textContent = !n ? 'Modifier' : x ? 'Nouvel exercice' : 'Nouvelle musique'; $('e-la').hidden = $('e-etat').hidden = $('e-po').hidden = $('e-jeu').hidden = x; $('e-sup').hidden = !pdc; $('e-cat').hidden = !x; }; pose('e-g', v => { g = v; }); pose('e-etat', v => { etat = v; }); pose('e-jeu', v => { jeu = v; });
+    const apercu = () => { $('e-ap').innerHTML = pochette({ pochette: pdc }, 64); Img.poser($('e-ap')); maj(); }; $('e-sup').onclick = () => { pdc = ''; apercu(); };
+    $('e-img').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const id = 'f' + uid(''); await Img.ecrire(id, await Img.reduire(f)); pdc = id; if ($('e-ap')) apercu(); } catch { $('e-err').textContent = 'Cette image n’a pas pu être lue.'; $('e-err').hidden = false; } }; pose('e-cat', v => { cat = v; }); maj();
     $('e-ok').onclick = () => { const name = $('e-nom').value.trim(), lu = id => { const v = $(id).value.trim(); return v ? +v : 0; }, best = lu('e-best'), but = lu('e-but'), bad = x => x && !(x >= MIN && x <= MAX);
       const m = !name ? 'Donne-lui un nom.' : bad(best) || bad(but) || Number.isNaN(best + but) ? `Un tempo va de ${MIN} à ${MAX}.` : ''; if (m) { $('e-err').textContent = m; $('e-err').hidden = false; return; }
-      const o = { beats: M.beats, acc: [...M.acc], sub: M.sub, cree: Date.now(), ...c, id: c.id || uid('m'), name, but, best, depart: c.depart || best, kind: g, etat, cat, artiste: $('e-art').value.trim(), note: $('e-note').value.trim() }; mettre('songs', o); sousRep = g; LS.set('rep', g); tout(); if (n) { if (g === 'exo' || etat !== 'envie') charger(o.id, false); fermer(); onglet === 'jouer' || toast(`${name} ajouté.`); } else Feuilles.chanson(o.id); };
+      const o = { beats: M.beats, acc: [...M.acc], sub: M.sub, cree: Date.now(), ...c, id: c.id || uid('m'), name, but, best, depart: c.depart || best, kind: g, etat, cat, jeu, pochette: pdc, artiste: $('e-art').value.trim(), note: $('e-note').value.trim() }; mettre('songs', o); sousRep = g; LS.set('rep', g); tout(); if (n) { if (g === 'exo' || etat !== 'envie') charger(o.id, false); fermer(); onglet === 'jouer' || toast(`${name} ajouté.`); } else Feuilles.chanson(o.id); if (n && g === 'musique' && jeu !== 'solo') Feuilles.chanson(o.id); };
   },
   timer() {
-    const d = defis()[0], L = [30, 60, 120, 300];
-    feuille(`<h2>Timer</h2>${choix('duree', L.map(s => [s, s < 60 ? s + ' s' : s / 60 + ' min']), T.sec)}<div class="grp"><div><span class="grow">Durée</span>${pas('timer.sec', mmss(T.sec))}</div>${inter('t.compte', T.compte, 'Compter mes changements', d ? `Record ${esc(d.nom)} : ${d.best} par minute` : 'Tu notes ton score après l’alarme')}${inter('t.metro', T.metro, 'Avec le métronome')}${inter('t.prep', T.prep, '3 secondes pour me placer')}<div><span class="grow">Alarme${choix('alarme', Object.entries(ALARMES), T.alarme).replace('class="choix"', 'class="choix" style="margin-top:6px"')}</span></div></div>${R ? '<button class="wide" data-act="timerstop">Arrêter le timer en cours</button>' : ''}<button class="wide main" data-act="timergo">${R ? 'Recommencer' : 'Démarrer'}</button>`);
+    const L = [30, 60, 120, 300];
+    const pa = paire(), gp = pa && defis().find(g => g.cle === [...pa].sort().join('|')), cs = (k, n) => `<button data-act="slot:${k}" class="acc">${accord(T[k]) ? `<b>${esc(nomEn(accord(T[k])))}</b>${schema(accord(T[k]))}` : `<b>${n}</b>${ico('plus')}`}</button>`;
+    feuille(`<h2>Timer</h2>${T.compte ? `<div class="slots">${cs('a', 'Accord 1')}<span>↔</span>${cs('b', 'Accord 2')}</div>${gp ? `<p class="dim" style="text-align:center">Record : ${gp.best} par minute</p>` : ''}` : ''}${choix('duree', L.map(s => [s, s < 60 ? s + ' s' : s / 60 + ' min']), T.sec)}<div class="grp"><div><span class="grow">Durée</span>${pas('timer.sec', mmss(T.sec))}</div>${inter('t.compte', T.compte, 'Compter mes changements', 'Tu notes ton score après l’alarme')}${inter('t.metro', T.metro, 'Avec le métronome')}${inter('t.prep', T.prep, '3 secondes pour me placer')}<div><span class="grow">Alarme${choix('alarme', Object.entries(ALARMES), T.alarme).replace('class="choix"', 'class="choix" style="margin-top:6px"')}</span></div></div>${R ? '<button class="wide" data-act="timerstop">Arrêter le timer en cours</button>' : ''}<button class="wide main" data-act="timergo">${R ? 'Recommencer' : 'Démarrer'}</button>`);
   },
   resultat(sec) {
     if (!T.compte) return feuille(`<div class="fete"><h2>Temps écoulé</h2><strong>${mmss(sec)}</strong></div><button class="wide main" data-act="timergo">Recommencer</button><button class="txt" data-act="fermer">Fermer</button>`, () => Minuteur.taire());
-    const L = defis(), noms = L.slice(0, 5).map(g => g.nom), prec = v => L.find(g => g.nom.toLowerCase() === v.trim().toLowerCase());
-    feuille(`<h2>Temps écoulé</h2><p>Combien de changements en ${mmss(sec)} ?</p><div class="compteur"><button data-q="-1" aria-label="Moins">−</button><input id="q-n" inputmode="numeric" maxlength="3" placeholder="0" aria-label="Nombre de changements"><button data-q="1" aria-label="Plus">+</button></div><label class="f">Accords<input id="q-nom" maxlength="40" autocomplete="off" placeholder="Sol, Do" value="${esc(T.nom)}"></label>${noms.length ? `<div class="choix" id="q-ch">${noms.map(n => `<button>${esc(n)}</button>`).join('')}</div>` : ''}<p class="dim" id="q-rec"></p><p id="q-err" role="alert" hidden></p><button class="wide main" id="q-re">Enregistrer et recommencer</button><div class="duo"><button id="q-ok">Enregistrer</button><button data-act="timergo">Refaire sans noter</button></div>`, () => Minuteur.taire());
+    const pa = paire(); if (pa) T.nom = pa.map(i => nomEn(accord(i))).join(' ↔ '); const L = defis(), cle = pa && [...pa].sort().join('|'), noms = L.slice(0, 5).map(g => g.nom), prec = v => pa ? L.find(g => g.cle === cle) : L.find(g => !g.paire && g.nom.toLowerCase() === v.trim().toLowerCase());
+    feuille(`<h2>Temps écoulé</h2><p>Combien de changements en ${mmss(sec)} ?</p><div class="compteur"><button data-q="-1" aria-label="Moins">−</button><input id="q-n" inputmode="numeric" maxlength="3" placeholder="0" aria-label="Nombre de changements"><button data-q="1" aria-label="Plus">+</button></div>${pa ? `<p style="text-align:center"><b>${esc(T.nom)}</b></p>` : ''}<label class="f" ${pa ? 'hidden' : ''}>Accords<input id="q-nom" maxlength="40" autocomplete="off" placeholder="Sol, Do" value="${esc(T.nom)}"></label>${noms.length && !pa ? `<div class="choix" id="q-ch">${noms.map(n => `<button>${esc(n)}</button>`).join('')}</div>` : ''}<p class="dim" id="q-rec"></p><p id="q-err" role="alert" hidden></p><button class="wide main" id="q-re">Enregistrer et recommencer</button><div class="duo"><button id="q-ok">Enregistrer</button><button data-act="timergo">Refaire sans noter</button></div>`, () => Minuteur.taire());
     const rec = () => { const g = prec($('q-nom').value); $('q-rec').textContent = g ? `Dernier score : ${g.pts.at(-1)[1]} par minute. Record : ${g.best}.` : ''; $('q-rec').hidden = !g; }; rec(); $('q-nom').oninput = rec;
     $('corps').querySelector('.compteur').onclick = e => { const q = +e.target.dataset.q; if (!q) return; Minuteur.taire(); const v = $('q-n').value === '' ? (prec($('q-nom').value)?.dernier.n || 20) - (q > 0 ? 1 : -1) : +$('q-n').value || 0; $('q-n').value = clamp(v + q, 0, 999); };
     if ($('q-ch')) $('q-ch').onclick = e => { if (e.target.tagName === 'BUTTON') { $('q-nom').value = e.target.textContent; rec(); } };
-    const note = () => { const n = Math.round(+$('q-n').value); if (!(n >= 1 && n <= 999)) { $('q-err').textContent = 'Indique ton nombre de changements.'; $('q-err').hidden = false; return false; } const nom = $('q-nom').value.trim() || 'Accords', g = prec(nom), v = Math.round(n * 60 / sec), b0 = new Set(badges().filter(b => b.ok).map(b => b.id)); T.nom = nom; gardeT(); mettre('defis', { id: uid('d'), at: Date.now(), day: jTxt(auj()), nom: g?.nom || nom, n, sec }); tout(); const neuf = badges().find(b => b.ok && !b0.has(b.id)); if (g && v > g.best || neuf) { toast(neuf ? `Badge « ${neuf.nom} » obtenu` : `Nouveau record : ${v} par minute`); if (C.feter) confettis(); } else toast(`${v} par minute, c’est noté.`); return true; };
+    const note = () => { const n = Math.round(+$('q-n').value); if (!(n >= 1 && n <= 999)) { $('q-err').textContent = 'Indique ton nombre de changements.'; $('q-err').hidden = false; return false; } const nom = $('q-nom').value.trim() || 'Accords', g = prec(nom), v = Math.round(n * 60 / sec), b0 = new Set(badges().filter(b => b.ok).map(b => b.id)); T.nom = nom; gardeT(); mettre('defis', { id: uid('d'), at: Date.now(), day: jTxt(auj()), nom: g?.nom || nom, n, sec, ...(pa ? { paire: pa } : {}) }); tout(); const neuf = badges().find(b => b.ok && !b0.has(b.id)); if (g && v > g.best || neuf) { toast(neuf ? `Badge « ${neuf.nom} » obtenu` : `Nouveau record : ${v} par minute`); if (C.feter) confettis(); } else toast(`${v} par minute, c’est noté.`); return true; };
     $('q-ok').onclick = () => { if (note()) fermer(); }; $('q-re').onclick = () => { const t = $('toast'); if (note()) { const m = t.firstElementChild.textContent; Minuteur.lancer().then(() => toast(m)); } };
   },
   defi(id) {
     const g = defis().find(g => g.dernier.id === id); if (!g) return fermer();
-    feuille(`<h2 style="overflow-wrap:anywhere">${esc(g.nom)}</h2><div class="deux"><div><b>${g.best}</b>record par minute</div><div><b>${g.pts.length}</b>${g.pts.length > 1 ? 'essais' : 'essai'}</div></div>${courbe(g.pts, 0, 'Changements par minute', '')}<button class="wide main" data-act="defigo:${esc(id)}">Nouvel essai</button><button class="txt" data-act="defidel:${esc(id)}">Supprimer le dernier essai (${+g.dernier.n})</button>`);
+    feuille(`<h2 style="overflow-wrap:anywhere">${esc(g.nom)}</h2>${g.paire?.every(accord) ? `<div class="accs">${g.paire.map(i => vignette(accord(i), 'voir')).join('')}</div>` : ''}<div class="deux"><div><b>${g.best}</b>record par minute</div><div><b>${g.pts.length}</b>${g.pts.length > 1 ? 'essais' : 'essai'}</div></div>${courbe(g.pts, 0, 'Changements par minute', '')}<button class="wide main" data-act="defigo:${esc(id)}">Nouvel essai</button><button class="txt" data-act="defidel:${esc(id)}">Supprimer le dernier essai (${+g.dernier.n})</button>`);
   },
   chanson(id) {
-    const c = D.songs[id], s = stats().parChanson[id]; if (!c || c.del) return fermer(); const pc = c.but && c.best ? Math.min(100, c.best / c.but * 100) : 0;
-    feuille(`<h2 style="overflow-wrap:anywhere">${esc(c.name)}</h2><p class="dim" style="margin-top:-10px">${genre(c) === 'exo' ? 'Exercice · ' + CATS[catDe(c)].replace('Autres', 'Autre') : (c.artiste ? esc(c.artiste) + ' · ' : '') + { cours: 'En cours', envie: 'À apprendre', su: 'Maîtrisée' }[etatDe(c)]}</p>${c.but ? `<div><b>${c.best || 0} BPM</b> sur ${c.but}${c.best >= c.but ? ', tempo visé atteint' : ''}<div class="barre"><i style="width:${pc}%"></i></div></div>` : ''}${courbe(s?.pts, c.but)}<div class="deux"><div><b>${duree(s?.min || 0)}</b>de travail</div><div><b>${s ? fmt(s.last, { day: 'numeric', month: 'short' }) : 'Jamais'}</b>dernière séance</div></div>${c.note ? `<p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(c.note)}</p>` : ''}<button class="wide main" data-act="travailler:${id}">Travailler</button><div class="duo"><button data-act="modifier:${id}">Modifier</button><button data-act="effacer:${id}">Supprimer</button></div>`);
+    const c = D.songs[id], s = stats().parChanson[id]; if (!c || c.del) return fermer(); const pc = c.but && c.best ? Math.min(100, c.best / c.but * 100) : 0, mus = genre(c) === 'musique', L = (c.lignes || []).filter(l => accord(l.a)), A = accordsDe(c), acc = mus && jeuDe(c) !== 'solo';
+    feuille(`<div class="row" style="gap:14px">${mus ? pochette(c, 84) : ''}<div class="grow"><h2 style="overflow-wrap:anywhere">${esc(c.name)}</h2><p class="dim">${mus ? (c.artiste ? esc(c.artiste) + '<br>' : '') + (jeuDe(c) === 'deux' ? 'Accompagnement et solo' : JEUX[jeuDe(c)]) + ' · ' + { cours: 'En cours', envie: 'À apprendre', su: 'Maîtrisée' }[etatDe(c)] : 'Exercice · ' + CATS[catDe(c)].replace('Autres', 'Autre')}</p></div></div>
+      ${acc ? A.length ? `<div class="accs ${A.length === 4 ? 'quatre' : ''}">${A.map(i => vignette(accord(i), 'voir')).join('')}</div>${L.some(l => /[DU]/.test(l.p)) ? `<div class="strums live">${L.map(l => ligneStrum(l)).join('')}</div>` : ''}` : '<p class="dim">Ajoute les accords et le strumming pour les avoir sous les yeux en jouant.</p>' : ''}
+      ${acc && A.length ? `<div class="row fiche"><button data-pas="-1" aria-label="Ralentir">−</button><b id="k-bpm">${id === M.song || !c.best ? M.bpm : c.best}</b><button data-pas="1" aria-label="Accélérer">+</button><button class="main grow" data-act="fichejouer:${id}" id="k-play">${on && id === M.song ? 'Arrêter' : 'Lancer'}</button></div>` : `<button class="wide main" data-act="travailler:${id}">Travailler</button>`}
+      ${acc ? `<div class="duo"><button data-act="lignes:${id}">${A.length ? 'Modifier les accords' : 'Ajouter les accords'}</button>${A.length > 1 ? `<button data-act="changer:${id}">Travailler un changement</button>` : ''}</div>` : ''}
+      ${c.note ? `<p class="carte" style="white-space:pre-wrap;overflow-wrap:anywhere;margin:0">${esc(c.note)}</p>` : ''}${c.but ? `<div><b>${c.best || 0} BPM</b> sur ${c.but}${c.best >= c.but ? ', tempo visé atteint' : ''}<div class="barre"><i style="background:var(--c${mus ? 1 : 2});width:${pc}%"></i></div></div>` : ''}${courbe(s?.pts, c.but)}<div class="deux"><div><b>${duree(s?.min || 0)}</b>de travail</div><div><b>${s ? fmt(s.last, { day: 'numeric', month: 'short' }) : 'Jamais'}</b>dernière séance</div></div><div class="duo"><button data-act="modifier:${id}">Modifier</button><button data-act="effacer:${id}">Supprimer</button></div>`);
   },
+  lignes(id, L) { // accords et flèches, une ligne par accord
+    const c = D.songs[id]; L = L || (c.lignes || []).filter(l => accord(l.a)).map(l => ({ ...l }));
+    const re = () => { const h = $('corps').scrollTop; Feuilles.lignes(id, L); $('corps').scrollTop = h; };
+    feuille(`<h2>Accords et strumming</h2>${L.length ? '<p class="dim">Touche une case : ↓, ↑, puis vide. Les cases vont par deux pour chaque temps.</p>' : '<p class="dim">Une ligne par accord, avec ses flèches si tu veux.</p>'}<div class="strums edit" id="l-l">${L.map((l, i) => `<div class="strum"><button data-l="${i}" data-q="acc">${esc(nomEn(accord(l.a)))}</button><div>${[...l.p].map((x, j) => `<button data-l="${i}" data-j="${j}" aria-label="${{ D: 'bas', U: 'haut', '.': 'vide' }[x]}">${FL[x]}</button>`).join('')}</div><p class="row"><button data-l="${i}" data-q="-">−</button><span class="dim">${l.p.length / 2} temps</span><button data-l="${i}" data-q="+">+</button><i class="grow"></i>${i ? `<button data-l="${i}" data-q="haut">Monter</button>` : ''}<button data-l="${i}" data-q="x">Retirer</button></p></div>`).join('')}</div><button class="wide" id="l-plus">Ajouter un accord</button><button class="wide main" id="l-ok">Enregistrer</button>`);
+    $('l-plus').onclick = () => Feuilles.prendre('Ajouter un accord', a => { L.push({ a, p: L.at(-1)?.p || '........' }); Feuilles.lignes(id, L); $('corps').scrollTop = 9999; }, () => Feuilles.lignes(id, L));
+    $('l-l').onclick = e => { const b = e.target.closest('button'); if (!b) return; const i = +b.dataset.l, l = L[i], q = b.dataset.q;
+      if (b.dataset.j) { const j = +b.dataset.j, n = { '.': 'D', D: 'U', U: '.' }[l.p[j]]; l.p = l.p.slice(0, j) + n + l.p.slice(j + 1); b.innerHTML = FL[n]; return; }
+      if (q === 'acc') return Feuilles.prendre('Changer d’accord', a => { l.a = a; Feuilles.lignes(id, L); }, () => Feuilles.lignes(id, L));
+      if (q === '-') l.p = l.p.length > 2 ? l.p.slice(0, -2) : l.p; if (q === '+') l.p = l.p.length < 16 ? l.p + '..' : l.p; if (q === 'x') L.splice(i, 1); if (q === 'haut') [L[i - 1], L[i]] = [L[i], L[i - 1]]; re(); };
+    $('l-ok').onclick = () => { mettre('songs', { ...D.songs[id], lignes: L }); tout(); Feuilles.chanson(id); };
+  },
+  prendre(titre, ok, retour) { // choix d'un accord dans la bibliothèque
+    const T_ = accords().sort((a, b) => b.appris - a.appris); feuille(`<h2>${titre}</h2><div class="accs" id="p-l">${T_.map(a => vignette(a, 'rien')).join('')}</div><div class="duo"><button id="p-new">Nouvel accord</button><button id="p-ret">Retour</button></div>`);
+    $('p-l').onclick = e => { const b = e.target.closest('.acc'); if (b) ok(b.dataset.act.slice(5)); }; $('p-ret').onclick = retour; $('p-new').onclick = () => Feuilles.accord(null, ok);
+  },
+  voir(id) {
+    const a = accord(id); if (!a) return fermer(); const ou = chansons().filter(c => (c.lignes || []).some(l => l.a === id));
+    feuille(`<div style="text-align:center"><h2>${esc(nomFr(a))} / ${esc(nomEn(a))}</h2><p class="dim">${codeDe(a)}</p></div><div class="grand">${schema(a)}</div>${a.note ? `<p class="carte" style="margin:0;white-space:pre-wrap">${esc(a.note)}</p>` : ''}${ou.length ? `<p class="dim">Dans ${ou.map(c => esc(c.name)).join(', ')}</p>` : ''}<div class="duo"><button data-act="ecouter:${id}">Écouter</button><button class="${a.appris ? '' : 'main'}" data-act="appris:${id}">${a.appris ? 'Appris, retirer' : 'Marquer appris'}</button></div><div class="duo"><button data-act="accord:${id}">Modifier</button><button data-act="accdel:${id}">Supprimer</button></div>`);
+  },
+  accord(id, suite) { // éditeur de schéma
+    const o = id ? accord(id) : null, a = o ? { ...o, c: [...o.c], d: [...o.d], opt: [...(o.opt || [])] } : { r: 'C', q: 'maj', c: [0, 0, 0, 0, 0, 0], d: [0, 0, 0, 0, 0, 0], opt: [], note: '', var: '', appris: true };
+    const j = a.c.filter(v => v > 0); a.dep = Math.max(...j, 0) <= 4 ? 1 : Math.min(...j); let doigt = 1;
+    feuille(`<h2>${o ? 'Modifier l’accord' : 'Nouvel accord'}</h2><div class="duo"><label class="f">Note<select id="a-r">${Object.entries(RACINES).map(([k, n]) => `<option value="${k}" ${k === a.r ? 'selected' : ''}>${n} / ${k}</option>`).join('')}</select></label><label class="f">Type<select id="a-q">${Object.entries(QUAL).map(([k, n]) => `<option value="${k}" ${k === String(a.q) ? 'selected' : ''}>${n[1].trim()}</option>`).join('')}</select></label></div>
+      <div class="choix" id="a-d">${[1, 2, 3, 4].map(n => `<button data-d="${n}">${n}</button>`).join('')}<button data-d="opt">Facultatif</button></div><p class="dim" id="a-aide"></p><div class="grand" id="a-s"></div><div class="row"><span class="grow">Première case affichée</span><span class="pas"><button data-c0="-1" aria-label="Moins">−</button><b id="a-c0"></b><button data-c0="1" aria-label="Plus">+</button></span></div>
+      <label class="f">Variante<input id="a-v" maxlength="20" autocomplete="off" placeholder="Facultatif, ex. : barré" value="${esc(a.var)}"></label><label class="f">Note personnelle<textarea id="a-n" rows="2" maxlength="300">${esc(a.note)}</textarea></label><p id="a-err" role="alert" hidden></p><button class="wide main" id="a-ok">Enregistrer</button>`);
+    const re = () => { $('a-s').innerHTML = schema(a, true); $('a-c0').textContent = a.dep; for (const b of $('a-d').children) b.setAttribute('aria-pressed', b.dataset.d === String(doigt)); $('a-aide').textContent = doigt === 'opt' ? 'Touche un doigt posé pour le rendre facultatif.' : `Touche une case pour poser le doigt ${doigt}. En haut, choisis à vide ou étouffée. Même doigt sur plusieurs cordes : barré.`; }; re();
+    $('a-d').onclick = e => { const d = e.target.dataset.d; if (d) { doigt = d === 'opt' ? d : +d; re(); } };
+    $('a-s').onclick = e => { const z = e.target.dataset; if (z.i === undefined) return; const i = +z.i, v = +z.c;
+      if (!v) { a.c[i] = a.c[i] === 0 ? -1 : 0; a.d[i] = 0; a.opt = a.opt.filter(x => x !== i); }
+      else if (doigt === 'opt') { if (a.c[i] === v) a.opt = a.opt.includes(i) ? a.opt.filter(x => x !== i) : [...a.opt, i]; }
+      else if (a.c[i] === v && a.d[i] === doigt) { a.c[i] = 0; a.d[i] = 0; a.opt = a.opt.filter(x => x !== i); } else { a.c[i] = v; a.d[i] = doigt; } re(); };
+    $('corps').querySelector('.pas').onclick = e => { const k = +e.target.dataset.c0; if (k) { a.dep = clamp(a.dep + k, 1, 15); re(); } };
+    $('a-ok').onclick = () => { if (!a.c.some(v => v > 0)) { $('a-err').textContent = 'Place au moins un doigt.'; $('a-err').hidden = false; return; } delete a.dep; const n = { ...a, id: a.id || uid('a'), cree: a.cree || Date.now(), r: $('a-r').value, q: $('a-q').value, var: $('a-v').value.trim(), note: $('a-n').value.trim() }; mettre('accords', n); tout(); suite ? suite(n.id) : Feuilles.voir(n.id); };
+  },
+  changer(id) { const A = accordsDe(D.songs[id]), V = []; A.forEach((a, i) => A.slice(i + 1).forEach(b => V.push([a, b]))); const G = defis(); feuille(`<h2>Quel changement ?</h2><div>${V.map(([a, b]) => { const g = G.find(g => g.cle === [a, b].sort().join('|')); return `<button class="carte" data-act="paire:${a},${b}"><span class="row"><b class="grow">${esc(nomEn(accord(a)))} ↔ ${esc(nomEn(accord(b)))}</b><b>${g ? g.best + ' / min' : 'Jamais essayé'}</b></span></button>`; }).join('')}</div>`); },
   seance(mode, x) { // fin, ajout, modif
     const c = x || (mode === 'fin' ? { id: S.id, at: S.at, day: jTxt(jourDe(new Date(S.at))), min: Math.max(1, Math.round(ecoule() / 60000)), song: M.song, lo: S.lo, hi: S.hi, tempo: S.hi || 0 } : { id: uid('s'), at: Date.now(), day: jTxt(auj()), min: C.but, song: null, main: true });
     let feel = c.feel || 0; const L = triChansons();
@@ -468,23 +574,30 @@ const installee = () => navigator.standalone === true || matchMedia('(display-mo
 const triChansons = () => { const s = stats().parChanson; return chansons().sort((a, b) => (s[b.id]?.last || 0) - (s[a.id]?.last || 0) || (b.cree || 0) - (a.cree || 0)); };
 function charger(id, aller = true) { const c = D.songs[id]; if (on) arreter(); if (!c || c.del) M.song = null; else { M.song = id; if (c.acc?.length === c.beats) { M.beats = c.beats; M.acc = [...c.acc]; } if (SUBS[c.sub]) M.sub = c.sub; if (c.best) poserTempo(c.best); if (c.but) M.ramp.but = c.but; } gardeM(); dessineBeats(); Vis.creer(); dessineJeu(); if (aller) aller_('jouer'); }
 function courbe(p, but, titre = 'Tempo tenu, séance après séance', unite = ' BPM') { if (!p || p.length < 2) return ''; p = p.slice(-30); const v = p.map(x => x[1]).concat(but || []), a = Math.min(...v) - 4, z = Math.max(...v) + 4, X = i => 8 + i / (p.length - 1) * 304, Y = b => 92 - (b - a) / (z - a) * 80; return `<div><p class="dim">${titre}</p><svg viewBox="0 0 320 100" style="width:100%;display:block" role="img" aria-label="De ${p[0][1]} à ${p.at(-1)[1]}${unite}">${but ? `<path d="M0 ${Y(but)}H320" stroke="var(--ink)" stroke-dasharray="4 5" opacity=".5"/>` : ''}<path d="M${p.map((x, i) => X(i) + ' ' + Y(x[1])).join('L')}" fill="none" stroke="var(--hot)" stroke-width="4" stroke-linejoin="round" stroke-linecap="round"/><circle cx="${X(p.length - 1)}" cy="${Y(p.at(-1)[1])}" r="6" fill="var(--hot)"/></svg><div class="row dim"><span class="grow">${p[0][1]}${unite}</span><span>${p.at(-1)[1]}${unite}</span></div></div>`; }
-const teinte = b => 'var(--c' + (/^(s\d|plein|ret)/.test(b.id) ? 4 : /^(h\d|long)/.test(b.id) ? 1 : /^(rep|but|g20|c\d)/.test(b.id) ? 2 : /^(mat|soir)/.test(b.id) ? 3 : 5) + ')';
+const teinte = b => 'var(--c' + (/^(s\d|plein|ret)/.test(b.id) ? 4 : /^(h\d|long)/.test(b.id) ? 1 : /^(rep|but|g20|[ac]\d)/.test(b.id) ? 2 : /^(mat|soir)/.test(b.id) ? 3 : 5) + ')';
 const medaille = b => `<div class="${b.ok ? '' : 'non'}"><svg viewBox="0 0 80 80" aria-hidden="true"><path d="M40 4l31 18v36L40 76 9 58V22z" fill="${b.ok ? teinte(b) : 'none'}" stroke="var(--ink)" stroke-width="${b.ok ? 0 : 2.5}" stroke-dasharray="${b.ok ? 0 : '5 5'}"/>${b.ok ? '<path d="M40 11l25 14.500v29L40 69 15 54.500v-29z" fill="none" stroke="var(--bg)" stroke-width="2" opacity=".55"/>' : ''}<text x="40" y="47" text-anchor="middle" font-size="19" font-weight="800" fill="${b.ok ? 'var(--bg)' : 'var(--ink)'}">${b.sigle}</text></svg><b>${b.nom}</b><small>${b.ok ? b.quoi : b.max > 1 ? (b.max >= 60 && b.id[0] === 'h' ? `${duree(b.v)} sur ${duree(b.max)}` : `${b.v} sur ${b.max}`) + ' · ' + b.quoi : b.quoi}</small></div>`;
 const ligne = s => `<button class="carte" data-act="seance:${esc(s.id)}"><span class="row"><b class="grow">${esc(nomDe(s))}</b><b>${duree(+s.min)}</b></span><small>${fmt(jNum(s.day), { weekday: 'short', day: 'numeric', month: 'short' })}${s.tempo ? ` · ${+s.tempo} BPM` : s.hi ? ` · ${s.lo && s.lo !== s.hi ? +s.lo + ' à ' : ''}${+s.hi} BPM` : ''}${s.feel ? ' · ' + (['Difficile', 'Correct', 'Facile'][s.feel - 1] || '') : ''}${s.note ? '<br>' + esc(s.note) : ''}</small></button>`;
 const themes = () => `<div class="themes">${Object.entries(TH).map(([k, t]) => `<button data-act="theme:${k}" aria-pressed="${k === C.theme}" style="background:${t[1]};color:${t[2]}"><i style="background:${t[4] === t[2] ? t[6] : t[4]}"></i>${t[0]}</button>`).join('')}</div>`;
 function confettis() { if (calme.matches) return; const c = ['var(--main)', 'var(--hot)', 'var(--card)', 'var(--ink)']; for (let i = 0; i < 36; i++) { const e = document.createElement('i'); e.className = 'conf'; e.style.cssText = `left:${Math.random() * 100}%;background:${c[i % 4]};--x:${Math.random() * 120 - 60}px;animation-delay:${Math.random() * .5}s`; document.body.append(e); setTimeout(() => e.remove(), 3100); } }
 
 /* ---------- vues ---------- */
-let onglet = 'jouer', sousVue = 'apercu', sousRep = LS.get('rep', 'musique') === 'exo' ? 'exo' : 'musique', mois = null, nb = 20;
+let onglet = 'jouer', sousVue = 'apercu', sousRep = LS.get('rep', 'musique') === 'exo' ? 'exo' : 'musique', mois = null, nb = 20, fam = 'tout', filtre = 'tout';
+const FL = { D: '↓', U: '↑', '.': '·' };
+const ligneStrum = l => `<div class="strum"><b>${esc(nomEn(accord(l.a)))}</b><div>${/[DU]/.test(l.p) ? [...l.p].map(x => `<span class="${x === '.' ? 'v' : ''}">${FL[x]}</span>`).join('') : ''}</div></div>`;
 const Vues = {
   jouer() { dessineJeu(); dessineS(); },
   morceaux() {
-    const L = triChansons(), s = stats().parChanson, x = sousRep === 'exo', M_ = L.filter(c => genre(c) === sousRep), G = x ? defis() : [];
-    const carte = c => `<button class="carte" data-act="chanson:${c.id}"><span class="row"><b class="grow">${esc(c.name)}</b><b>${c.best ? c.best + (c.but ? ' / ' + c.but : ' BPM') : c.but ? 'Visé ' + c.but : ''}</b></span>${c.but ? `<div class="barre"><i style="background:var(--c${x ? 2 : 1});width:${Math.min(100, (c.best || 0) / c.but * 100)}%"></i></div>` : ''}<small>${c.artiste && !x ? esc(c.artiste) + ' · ' : ''}${s[c.id] ? duree(s[c.id].min) + ' · ' + (stats().t - s[c.id].last ? 'il y a ' + (stats().t - s[c.id].last) + ' j' : 'joué aujourd’hui') : 'Pas encore travaillé'}</small></button>`;
+    const L = triChansons(), s = stats().parChanson, x = sousRep === 'exo', M_ = L.filter(c => genre(c) === sousRep && (x || filtre === 'tout' || jeuDe(c) === filtre || jeuDe(c) === 'deux')), G = x ? defis() : [];
+    const carte = c => `<button class="carte ${x ? '' : 'avecp'}" data-act="chanson:${c.id}">${x ? '' : pochette(c, 58)}<span class="corps"><span class="row"><b class="grow">${esc(c.name)}</b><b>${c.best ? c.best + (c.but ? ' / ' + c.but : ' BPM') : c.but ? 'Visé ' + c.but : ''}</b></span>${c.but ? `<div class="barre"><i style="background:var(--c${x ? 2 : 1});width:${Math.min(100, (c.best || 0) / c.but * 100)}%"></i></div>` : ''}<small>${c.artiste && !x ? esc(c.artiste) + ' · ' : ''}${s[c.id] ? duree(s[c.id].min) + ' · ' + (stats().t - s[c.id].last ? 'il y a ' + (stats().t - s[c.id].last) + ' j' : 'joué aujourd’hui') : 'Pas encore travaillé'}</small>${!x && accordsDe(c).length && filtre !== 'solo' ? `<small class="puces">${accordsDe(c).slice(0, 6).map(i => `<i>${esc(nomEn(accord(i)))}</i>`).join('')}</small>` : ''}</span></button>`;
     const defi = `${G.map(g => `<button class="carte" data-act="defi:${esc(g.dernier.id)}"><span class="row"><b class="grow">${esc(g.nom)}</b><b>${g.best} / min</b></span><small>Changements d’accords · ${g.pts.length} essai${g.pts.length > 1 ? 's' : ''}</small></button>`).join('')}<button class="carte row" data-act="outil:timer" style="display:flex">${ico('chrono')}<span class="grow"><b>Changements d’accords</b><br><small>Autant que possible avant l’alarme</small></span>${ico('av')}</button>`;
     const groupes = Object.entries(x ? CATS : ETATS).map(([k, n]) => { const l = M_.filter(c => (x ? catDe(c) : etatDe(c)) === k).map(carte).join('') + (x && k === 'accords' ? defi : ''); return l ? `<p class="titre" style="margin-top:20px">${n}</p>${l}` : ''; }).join('');
-    $('v-morceaux').innerHTML = `<div class="row" style="padding:8px 0 14px"><h1 class="grow">Répertoire</h1><button class="ic main" data-act="nouveau:${sousRep}" aria-label="${x ? 'Ajouter un exercice' : 'Ajouter une musique'}">${ico('plus')}</button></div><div class="seg" style="margin-bottom:0">${[['musique', 'Musiques'], ['exo', 'Exercices']].map(([k, n]) => `<button data-act="rep:${k}" aria-pressed="${k === sousRep}">${n}</button>`).join('')}</div>` + (groupes || `<div class="vide" style="padding-top:6vh"><svg viewBox="0 0 24 24" fill="none" stroke="var(--c1)" stroke-width="1.200" stroke-linejoin="round" aria-hidden="true">${P.morceaux}</svg><h2>Les musiques que tu veux apprendre</h2><p>Ajoute-en une avec son tempo visé. Tu verras ta progression à chaque séance.</p><button class="wide main" data-act="nouveau:musique">Ajouter une musique</button></div>`);
+    $('v-morceaux').innerHTML = `<div class="row" style="padding:8px 0 14px"><h1 class="grow">Répertoire</h1><button class="ic main" data-act="nouveau:${sousRep}" aria-label="${x ? 'Ajouter un exercice' : 'Ajouter une musique'}">${ico('plus')}</button></div><div class="seg" style="margin-bottom:0">${[['musique', 'Musiques'], ['exo', 'Exercices']].map(([k, n]) => `<button data-act="rep:${k}" aria-pressed="${k === sousRep}">${n}</button>`).join('')}</div>${!x && L.some(c => genre(c) === 'musique') ? `<div class="filtres">${[['tout', 'Toutes'], ['acc', 'Accompagnement'], ['solo', 'Solo']].map(([k, n]) => `<button data-act="filtre:${k}" aria-pressed="${k === filtre}">${n}</button>`).join('')}</div>` : ''}` + (groupes || filtre !== 'tout' && !x && L.some(c => genre(c) === 'musique') && '<p class="dim" style="margin-top:24px">Aucune musique ici pour l’instant.</p>' || `<div class="vide" style="padding-top:6vh"><svg viewBox="0 0 24 24" fill="none" stroke="var(--c1)" stroke-width="1.200" stroke-linejoin="round" aria-hidden="true">${P.morceaux}</svg><h2>Les musiques que tu veux apprendre</h2><p>Ajoute-en une avec son tempo visé. Tu verras ta progression à chaque séance.</p><button class="wide main" data-act="nouveau:musique">Ajouter une musique</button></div>`); Img.poser($('v-morceaux'));
   },
+  apprendre() {
+    const A = accords(), ap = A.filter(a => a.appris).length, V = A.filter(a => fam === 'tout' || (fam === 'appris' ? a.appris : famDe(a) === fam)), H = $('v-apprendre');
+    H.innerHTML = `<div class="row" style="padding:8px 0 4px"><h1 class="grow">Accords</h1><button class="ic main" data-act="accord" aria-label="Ajouter un accord">${ico('plus')}</button></div><p>${ap} appris sur ${A.length}</p><div class="barre" style="margin-bottom:14px"><i style="background:var(--c5);width:${ap / Math.max(1, A.length) * 100}%"></i></div><div class="filtres">${[['tout', 'Tous'], ['appris', 'Appris'], ...Object.entries(FAM)].map(([k, n]) => `<button data-act="fam:${k}" aria-pressed="${k === fam}">${n}</button>`).join('')}</div><div class="accs">${V.map(a => vignette(a, 'voir')).join('')}</div>${V.length ? '' : '<p>Touche un accord, puis « Marquer appris », pour le retrouver ici.</p>'}`;
+  },
+
   suivi() {
     const s = stats(), t = s.t, H = $('v-suivi'), haut = H.scrollTop; let h = `<h1>Progrès</h1><div class="seg">${[['apercu', 'Aperçu'], ['seances', 'Séances'], ['badges', 'Badges']].map(([k, n]) => `<button data-act="sous:${k}" aria-pressed="${k === sousVue}">${n}</button>`).join('')}</div>`;
     if (sousVue === 'apercu') {
@@ -509,21 +622,27 @@ const Vues = {
     <p class="titre">Boutons de l’écran Jouer</p><div class="grp">${inter('o.sig', C.outils.sig, 'Mesure')}${inter('o.sub', C.outils.sub, 'Subdivision')}${inter('o.son', C.outils.son, 'Son')}${inter('o.train', C.outils.train, 'Entraînement')}${inter('o.timer', C.outils.timer, 'Timer')}</div>
     <p class="titre">Séances</p><div class="grp">${inter('c.auto', C.auto, 'Démarrer avec le métronome')}${inter('c.lier', C.lier, 'Mettre en pause avec le métronome')}${inter('c.eveil', C.eveil, 'Garder l’écran allumé')}</div>
     <p class="titre">Données</p><div class="grp">${lig('Sauvegarde en ligne', 'sync', c ? (Sync.etat && Sync.etat !== 'ok' ? esc(Sync.etat) : q ? 'À jour, ' + new Date(q).toLocaleString('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Connectée') : 'Pas encore activée')}${lig('Enregistrer une copie', 'export')}${lig('Restaurer une copie', 'import')}</div>
-    ${installee() ? '' : '<p class="titre">Installation</p><p class="carte">Sur iPhone, ouvre cette page dans Safari, touche Partager, puis « Sur l’écran d’accueil ».</p>'}<p class="dim" style="text-align:center">Tempo 1.1</p><input type="file" id="fichier" accept="application/json,.json" hidden>`;
+    ${installee() ? '' : '<p class="titre">Installation</p><p class="carte">Sur iPhone, ouvre cette page dans Safari, touche Partager, puis « Sur l’écran d’accueil ».</p>'}<p class="dim" style="text-align:center">Tempo 1.2</p><input type="file" id="fichier" accept="application/json,.json" hidden>`;
     H.scrollTop = haut;
-    $('fichier').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const j = JSON.parse(await f.text()); if (!j.sessions || !j.songs) throw 0; const n = Object.keys(D.sessions).length; fusion(j); LS.set('sale', true); Sync.bientot(); tout(); toast(`Copie restaurée : ${Math.max(0, Object.keys(D.sessions).length - n)} séance(s) ajoutée(s).`); } catch { toast('Ce fichier n’est pas une copie de Tempo.'); } };
+    $('fichier').onchange = async e => { const f = e.target.files[0]; e.target.value = ''; if (!f) return; try { const j = JSON.parse(await f.text()); if (!j.sessions || !j.songs) throw 0; const n = Object.keys(D.sessions).length; fusion(j); for (const [k, v] of Object.entries(j.images || {})) if (/^f[a-z0-9]+$/.test(k) && /^data:image\/jpeg;base64,[\w+/=]+$/.test(v)) await Img.ecrire(k, v).catch(() => {}); LS.set('sale', true); Sync.bientot(); tout(); toast(`Copie restaurée : ${Math.max(0, Object.keys(D.sessions).length - n)} séance(s) ajoutée(s).`); } catch { toast('Ce fichier n’est pas une copie de Tempo.'); } };
   }
 };
 const tout = () => { cache = null; theme(); Vues.jouer(); if (onglet !== 'jouer') Vues[onglet](); };
 function aller_(k) { const change = k !== onglet; onglet = k; for (const v of Object.keys(Vues)) $('v-' + v).hidden = v !== k; dessineNav(); Vues[k](); if (!change || k !== 'jouer') $('v-' + k).scrollTop = 0; $('v-' + k).animate?.([{ opacity: .35 }, { opacity: 1 }], { duration: 130 }); }
-const dessineNav = () => { $('nav').innerHTML = [['jouer', 'Jouer'], ['morceaux', 'Répertoire'], ['suivi', 'Progrès'], ['reglages', 'Réglages']].map(([k, n]) => `<button data-act="tab:${k}" ${k === onglet ? 'aria-current="page"' : ''}>${ico(k)}${n}</button>`).join(''); };
+const dessineNav = () => { $('nav').innerHTML = [['jouer', 'Jouer'], ['morceaux', 'Répertoire'], ['apprendre', 'Apprendre'], ['suivi', 'Progrès'], ['reglages', 'Réglages']].map(([k, n]) => `<button data-act="tab:${k}" ${k === onglet ? 'aria-current="page"' : ''}>${ico(k)}${n}</button>`).join(''); };
 
 /* ---------- actions ---------- */
 const essai = async () => { await reveiller(); if (on) return; const g = ctx.createGain(); g.gain.value = gain(); g.connect(ctx.destination); const t = ctx.currentTime + .03; [2, 1, 1].forEach((n, i) => son(t + i * .28, n, M.son, g)); };
 const A = {
   tab: aller_, fermer, choisir: Feuilles.choisir, saisie: Feuilles.saisie, sync: Feuilles.sync, outil: k => Feuilles[k](), nouveau: k => Feuilles.editer(null, k), rep: k => { sousRep = k; LS.set('rep', k); Vues.morceaux(); $('v-morceaux').scrollTop = 0; },
   timergo: () => Minuteur.lancer(), timerstop: () => { Minuteur.arreter(); fermer(); }, duree: s => { T.sec = +s; gardeT(); dessineJeu(); Feuilles.timer(); }, alarme: async k => { T.alarme = k; gardeT(); Feuilles.timer(); await reveiller(); Minuteur.sonner(); },
-  defi: Feuilles.defi, defigo: id => { const g = defis().find(g => g.dernier.id === id); if (g) { T.nom = g.nom; T.compte = true; gardeT(); } Minuteur.lancer(); }, defidel: id => { const o = D.defis[id]; enlever('defis', id); tout(); fermer(); toast('Essai supprimé', 'Annuler', () => { mettre('defis', { ...o }); tout(); }); }, modifier: id => Feuilles.editer(D.songs[id]), chanson: Feuilles.chanson,
+  voir: Feuilles.voir, accord: id => Feuilles.accord(id), fam: k => { fam = k; const f = $('v-apprendre').querySelector('.filtres').scrollLeft; Vues.apprendre(); $('v-apprendre').querySelector('.filtres').scrollLeft = f; }, filtre: k => { filtre = k; Vues.morceaux(); },
+  appris: id => { const b0 = new Set(badges().filter(b => b.ok).map(b => b.id)), a = accord(id); mettre('accords', { ...a, appris: !a.appris }); tout(); Feuilles.voir(id); const n = badges().find(b => b.ok && !b0.has(b.id)); if (n) { toast(`Badge « ${n.nom} » obtenu`); if (C.feter) confettis(); } },
+  accdel: id => { const a = accord(id); enlever('accords', id); tout(); fermer(); toast(`${nomEn(a)} supprimé`, 'Annuler', () => { mettre('accords', { ...a }); tout(); }); },
+  ecouter: async id => { const a = accord(id); await reveiller(); if (ctx?.state !== 'running') return; const g = ctx.createGain(); g.gain.value = .5; g.connect(ctx.destination); [40, 45, 50, 55, 59, 64].forEach((m, i) => { if (a.c[i] >= 0) { const f = 440 * 2 ** ((m + a.c[i] - 69) / 12), t = ctx.currentTime + .03 + i * .045; note(t, 'triangle', f, f, 1.8, .5, g); note(t, 'sine', f * 2, f * 2, .7, .16, g); } }); },
+  lignes: id => Feuilles.lignes(id), changer: Feuilles.changer, paire: s => { [T.a, T.b] = s.split(','); T.compte = true; gardeT(); Feuilles.timer(); }, slot: k => Feuilles.prendre(k === 'a' ? 'Premier accord' : 'Deuxième accord', id => { if (id === T[k === 'a' ? 'b' : 'a']) T[k === 'a' ? 'b' : 'a'] = T[k]; T[k] = id; gardeT(); Feuilles.timer(); }, () => Feuilles.timer()),
+  fichejouer: id => { if (on) return arreter(); if (M.song !== id) { const v = +$('k-bpm').textContent; charger(id, false); tempo(v); } if (R) Minuteur.arreter(); lancer(); },
+  defi: Feuilles.defi, defigo: id => { const g = defis().find(g => g.dernier.id === id); if (g) { T.nom = g.nom; [T.a, T.b] = g.paire || [null, null]; T.compte = true; gardeT(); } Minuteur.lancer(); }, defidel: id => { const o = D.defis[id]; enlever('defis', id); tout(); fermer(); toast('Essai supprimé', 'Annuler', () => { mettre('defis', { ...o }); tout(); }); }, modifier: id => Feuilles.editer(D.songs[id]), chanson: Feuilles.chanson,
   charger: id => { charger(id, false); fermer(); }, travailler: id => { fermer(); charger(id); },
   effacer: id => { const o = D.songs[id]; enlever('songs', id); if (M.song === id) charger(null, false); tout(); fermer(); toast(`${o.name} supprimé`, 'Annuler', () => { mettre('songs', { ...o }); tout(); }); },
   sig: n => { M.beats = +n; M.acc = Array.from({ length: M.beats }, (_, i) => M.acc[i] ?? 1); if (beat >= M.beats) beat = 0; gardeM(); gardeRythme(); dessineBeats(); Vis.creer(); dessineJeu(); Feuilles.sig(); },
@@ -533,14 +652,14 @@ const A = {
   jour: j => Feuilles.jour(+j), seance: id => Feuilles.seance('modif', D.sessions[id]), ajout: () => Feuilles.seance('ajout'), plus: () => { nb += 40; Vues.suivi(); },
   syncmaint: async () => { fermer(); toast('Synchronisation…'); await Sync.lancer(); toast(Sync.etat === 'ok' ? 'Tout est à jour.' : Sync.etat); }, syncfin: () => { LS.del('sync'); LS.del('sync.quand'); Sync.etat = ''; fermer(); Vues.reglages(); toast('Appareil déconnecté. Tes séances restent ici.'); },
   import: () => $('fichier').click(),
-  export: async () => { const nom = `tempo-${jTxt(auj())}.json`, f = new File([JSON.stringify({ v: 1, sessions: D.sessions, songs: D.songs, defis: D.defis, cfg: D.cfg })], nom, { type: 'application/json' }); if (/iPhone|iPad/.test(navigator.userAgent) && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch {} return; } const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
+  export: async () => { const images = {}; for (const id of Img.utiles()) try { images[id] = await Img.lire(id); } catch {} const nom = `tempo-${jTxt(auj())}.json`, f = new File([JSON.stringify({ v: 1, sessions: D.sessions, songs: D.songs, defis: D.defis, accords: D.accords, cfg: D.cfg, images })], nom, { type: 'application/json' }); if (/iPhone|iPad/.test(navigator.userAgent) && navigator.canShare?.({ files: [f] })) { try { await navigator.share({ files: [f] }); } catch {} return; } const a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = nom; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); }
 };
 // Un morceau retient sa mesure, ses accents et sa subdivision.
 let tr; function gardeRythme() { const id = M.song; clearTimeout(tr); tr = setTimeout(() => { const c = D.songs[id]; if (c && !c.del && id === M.song) mettre('songs', { ...c, beats: M.beats, acc: [...M.acc], sub: M.sub }); }, 800); }
 document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const i = b.dataset.act.indexOf(':'), k = i < 0 ? b.dataset.act : b.dataset.act.slice(0, i); A[k]?.(i < 0 ? undefined : b.dataset.act.slice(i + 1)); });
 document.addEventListener('change', e => { const k = e.target.dataset?.sw; if (!k) return; const v = e.target.checked, [z, ...r] = k.split('.');
   if (z === 'c') { regler(r[0], v); theme(); eveil(); } else if (z === 'o') { regler('outils', { ...C.outils, [r[0]]: v }); dessineJeu(); }
-  else if (z === 't') { T[r[0]] = v; gardeT(); }
+  else if (z === 't') { T[r[0]] = v; gardeT(); if (r[0] === 'compte') setTimeout(Feuilles.timer, 160); }
   else if (r[0] === 'decompte') { M.decompte = v; gardeM(); } else { if (r[1] === 'fin') M.ramp.fin = v ? 'boucle' : 'rester'; else { M[r[0]].on = v; if (r[0] === 'ramp' && v && M.ramp.but <= M.bpm) M.ramp.but = Math.min(MAX, M.bpm + 20); if (r[0] === 'ramp') bpmJeu = depart = M.bpm; } gardeM(); dessineJeu(); if (r[1] === 'on') setTimeout(Feuilles.train, 160); } });
 const PM = { 'timer.sec': [15, 15, 1800, ''], 'c.but': [5, 5, 240, ' min'], 'c.repos': [1, 0, 4, ' j'], 'ramp.but': [5, MIN, MAX, ''], 'ramp.pas': [1, 1, 20, ' BPM'], 'ramp.mes': [1, 1, 32, ' mes.'], 'muet.joue': [1, 1, 16, ' mes.'], 'muet.tait': [1, 1, 16, ' mes.'], 'muet.pct': [5, 5, 90, ' %'] };
 function pm(s) { const i = s.lastIndexOf(':'), k = s.slice(0, i), d = +s.slice(i + 1), [p, a, z, u] = PM[k], [o, c] = k.split('.'), obj = o === 'c' ? C : o === 'timer' ? T : M[o], v = clamp(obj[c] + d * p, a, z); if (v === obj[c]) return false; if (o === 'c') regler(c, v); else { obj[c] = v; o === 'timer' ? gardeT() : gardeM(); } $('pv-' + k.replace('.', '-')).textContent = o === 'timer' ? mmss(v) : v + u; if (o === 'timer') for (const b of document.querySelectorAll('[data-act^="duree:"]')) b.setAttribute('aria-pressed', b.dataset.act === 'duree:' + v); o === 'c' ? dessineS() : dessineJeu(); }
@@ -562,7 +681,7 @@ $('s-end').onclick = () => { if (on) arreter(); seancePause(); Feuilles.seance('
 document.addEventListener('keydown', e => { if (e.key === 'Escape') return fermer(); if (!$('sheet').hidden || /INPUT|TEXTAREA|SELECT|BUTTON/.test(e.target.tagName) || onglet !== 'jouer') return; if (e.code === 'Space') { e.preventDefault(); $('play').click(); } if (e.key === 'ArrowUp') tempo(M.bpm + 1); if (e.key === 'ArrowDown') tempo(M.bpm - 1); });
 for (const t of ['gesturestart', 'contextmenu']) document.addEventListener(t, e => { if (!/INPUT|TEXTAREA/.test(e.target.tagName)) e.preventDefault(); });
 // Aucun défilement élastique hors des zones prévues
-document.addEventListener('touchmove', e => { if (e.touches.length > 1 || !e.target.closest('.scroll,#corps,input[type=range]')) e.preventDefault(); }, { passive: false });
+document.addEventListener('touchmove', e => { if (e.touches.length > 1 || !e.target.closest('.scroll,#corps,.filtres,input[type=range]')) e.preventDefault(); }, { passive: false });
 
 /* ---------- cycle de vie ---------- */
 document.addEventListener('visibilitychange', async () => {
